@@ -8,14 +8,48 @@ function renderLoading() {
 }
 
 // ---------- ONBOARDING (stepped wizard; research: docs/EVIDENCE-REVIEW.md + onboarding research) ----------
-const ONB_LABELS = ['Welcome', 'Numbers', 'Plan'];
-const ONB_REAL = 3;
+const ONB_LABELS = ['Welcome', 'Numbers', 'Health', 'Plan'];
+const ONB_REAL = 4;
+// ---------- HEALTH CHECK (v2.5.0) — a short pre-exercise screen in the spirit of the PAR-Q+ ----------
+// The app starts 40+ adults on a program that ends in hard intervals, and until now asked nothing about
+// their health. Any answer here means "talk to a doctor first". It advises; it does not block — the app
+// cannot enforce a medical decision and should not pretend to. Stored on the profile: { flags, at, clearedAt }.
+const HEALTH_FLAGS = [
+  ['heart',      'Heart condition or high blood pressure'],
+  ['chest',      'Chest pain at rest or with effort'],
+  ['dizzy',      'Dizzy spells, fainting or blackouts'],
+  ['chronic',    'Diabetes, lung or kidney disease'],
+  ['joint',      'A bone, joint or back problem'],
+  ['supervised', 'Told to exercise only under supervision'],
+];
+function healthNoteHtml(flags) {
+  if (!flags.length) return `<p class="body-dim" style="font-size:14px;">Not a diagnosis: the short screen any trainer would run before a new program. You can redo it in Settings.</p>`;
+  return `<div class="card-block strength"><div class="stripe"></div><div class="card" style="padding:14px 16px;"><div class="title">Talk to a doctor first</div><div class="body-dim" style="font-size:14px;margin-top:4px;">With ${flags.length === 1 ? 'that answer' : 'those answers'}, get a medical all-clear before starting a new program, more so at 40+. You can finish setup now and start once you have it.</div></div></div>`;
+}
+function healthFormHtml(flags) {
+  return `<h1 class="display-s serif">Before you start</h1><div class="sp-4"></div>
+    <p class="body-dim">Tap anything that applies to you. Most people tap nothing.</p><div class="sp-12"></div>
+    <div class="col" style="gap:6px;" role="group" aria-label="Health check">${HEALTH_FLAGS.map(([k, label]) => { const on = flags.includes(k);
+      return `<button type="button" class="chip screen-chip health-chip${on ? ' active' : ''}" data-health="${k}" aria-pressed="${on ? 'true' : 'false'}">${escHtml(label)}</button>`; }).join('')}</div>
+    <div class="sp-12"></div><div id="health-note">${healthNoteHtml(flags)}</div>`;
+}
+// Toggle chips in place (no re-render: the list must not jump under the thumb); `flags` is mutated.
+function bindHealthChips(flags, onChange) {
+  document.querySelectorAll('[data-health]').forEach(el => el.addEventListener('click', () => {
+    const k = el.getAttribute('data-health'), i = flags.indexOf(k);
+    if (i >= 0) flags.splice(i, 1); else flags.push(k);
+    el.classList.toggle('active', i < 0); el.setAttribute('aria-pressed', i < 0 ? 'true' : 'false');
+    const note = document.getElementById('health-note'); if (note) note.innerHTML = healthNoteHtml(flags);
+    if (onChange) onChange();
+    if (typeof updateScrollCue === 'function') updateScrollCue();
+  }));
+}
 function planPreviewHtml(phase) {
   if (phase == null) return '';
   return `<div class="plan-preview"><span class="label" style="color:var(--mobility);">Your plan</span><div class="sp-4"></div><div class="body">Got it — here's <strong>your</strong> plan: <strong>${escHtml(PHASES[phase].name)}</strong>. We'll move you up the moment you're ready — never before.</div></div>`;
 }
 function renderOnboarding() {
-  const p = state._onb = state._onb || { step:1, username: (state.profile && state.profile.username) || state.activeUser || '', weight:'', pushup:'', walk:'', age:'', phase:0, unit: state.settings.units || 'imperial' };
+  const p = state._onb = state._onb || { step:1, username: (state.profile && state.profile.username) || state.activeUser || '', weight:'', pushup:'', walk:'', age:'', phase:0, health: [], unit: state.settings.units || 'imperial' };
   if (!p.step) p.step = 1;
   setTimeout(bindOnboarding, 0);
   const imp = p.unit === 'imperial';
@@ -27,7 +61,7 @@ function renderOnboarding() {
     <div class="sp-16"></div>
     ${(() => { const others = savedPersonas(); if (!others.length) return ''; return `<div class="card" style="margin-bottom:14px;"><span class="label" style="color:var(--milestone);">Welcome back</span><div class="sp-8"></div><div class="row gap-8"><select id="onb-resume-sel" style="flex:1;min-width:0;padding:11px 12px;background:var(--surface-1);color:var(--paper);border:1px solid var(--rule);border-radius:12px;font-size:16px;">${others.map(s => `<option value="${escHtml(s)}">${escHtml(s)}</option>`).join('')}</select><button class="secondary" id="onb-resume-go" style="width:auto;flex:0 0 auto;">Continue</button></div><div class="help">Or set up a new profile below.</div></div>`; })()}
     <div class="field"><label for="onb-username">Username</label><input type="text" id="onb-username" value="${escHtml(p.username)}" placeholder="e.g. Sisyphus" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username"><div class="help">Pick any name — it's just the label on your private profile. Change it anytime.</div></div>
-    <div class="field"><label for="onb-age">Age</label><input type="number" inputmode="numeric" id="onb-age" value="${p.age}" placeholder="e.g. 42"><div class="help">Keeps your plan age-appropriate — recovery, deloads, and pacing scale with age.</div></div>`;
+    <div class="field"><label for="onb-age">Age</label><input type="number" inputmode="numeric" id="onb-age" value="${p.age}" placeholder="e.g. 42"><div class="help">Shown in your plan notes. The program is built for 40+; it does not change with your age yet.</div></div>`;
   else if (r === 2) body = `
     <h1 class="display-s serif">Your numbers</h1><div class="sp-4"></div>
     <p class="body-dim">Two quick self-tests + your weight. Best guess is fine — leave any blank.</p>
@@ -35,9 +69,10 @@ function renderOnboarding() {
     <div class="field"><div class="unit-row"><label for="onb-weight">Body weight</label>
       <div class="seg" id="onb-unit"><button type="button" data-u="imperial" class="${imp?'on':''}">lb</button><button type="button" data-u="metric" class="${imp?'':'on'}">kg</button></div></div>
       <div class="conv-wrap"><input type="number" inputmode="decimal" id="onb-weight" step="0.1" value="${p.weight}" placeholder="${imp?'e.g. 173':'e.g. 78.4'}"><span class="conv" id="onb-weight-conv"></span></div>
-      <div class="help">Sets your starting strength loads.</div></div>
+      <div class="help">Sets your daily protein target (1.6 g per kg). You set your own lifting weights.</div></div>
     <div class="field"><label for="onb-pushup">Pushup test <span class="body-dim" style="font-size:12px;">· optional</span></label><input type="number" inputmode="numeric" id="onb-pushup" value="${p.pushup}" placeholder="e.g. 20"><div class="help">Good-form reps only — stop when form slips, never to failure or pain.</div></div>
     <div class="field"><label for="onb-walk">Walk test <span class="body-dim" style="font-size:12px;">· optional</span></label><input type="number" inputmode="numeric" id="onb-walk" value="${p.walk}" placeholder="e.g. 20 min"><div class="help">Longest you can walk nonstop at an easy, can-still-talk pace.</div></div>`;
+  else if (r === 3) body = healthFormHtml(p.health || (p.health = []));
   else body = `
     <h1 class="display-s serif">Where are you starting from?</h1><div class="sp-4"></div>
     <p class="body-dim" style="font-size:14px;">Not sure? Pick the first — the safe default. The app moves you up as fast as you are ready.</p><div class="sp-12"></div>
@@ -105,6 +140,7 @@ function bindOnboarding() {
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectPhase(el); if (e.key === 'Enter') next.click(); } });
   });
   updConv();
+  bindHealthChips(o.health || (o.health = []));
   const back = get('onb-back'); if (back) back.addEventListener('click', () => { o.step = Math.max(1, (o.step||1) - 1); render(); });
   next.addEventListener('click', () => {
     upd();
@@ -130,8 +166,8 @@ function bindOnboarding() {
     const pu = o.pushup==='' ? 0 : parseInt(o.pushup,10), wk = o.walk==='' ? 0 : parseInt(o.walk,10), ag = parseInt(o.age,10), slug = slugify(o.username);
     state.settings.units = o.unit; state.activeUser = slug;
     // A brand-new persona must not inherit the previous one's RIR loads / rep targets / ramp.
-    state.lifts = {}; state.returnRamp = null;
-    state.profile = { username: o.username.trim().slice(0,40), usernameSlug: slug, weightKg: Math.round(w*10)/10, maxPushup:pu, longestWalkMin:wk, age:ag, startingPhase:o.phase, createdAt:Date.now() };
+    state.lifts = {}; state.returnRamp = null; state.run = null;
+    state.profile = { username: o.username.trim().slice(0,40), usernameSlug: slug, weightKg: Math.round(w*10)/10, maxPushup:pu, longestWalkMin:wk, age:ag, startingPhase:o.phase, createdAt:Date.now(), health: { flags: (o.health || []).slice(), at: Date.now() } };
     state.phase = { phase:o.phase, week:1, dayInWeek:1, sessionsCleared:0, lastDecision:null };
     saveLocal();
     logEvent('profile', `Created persona "${state.profile.username}" · starting ${PHASES[o.phase].name}`);
@@ -158,15 +194,15 @@ function dayWhy() {
   const cleared = state.phase?.sessionsCleared ?? 0;
 
   // THE FORMULA — the exact rule that turns your two taps into today's call (shown so you trust it).
-  const formula = `Your call = f(goal met?, how you feel 1–5). Done + feel 4–5 → Progress (load steps up a notch). Done + feel 3 → Repeat (consolidate). Feel 2 → easier version, no added load. Feel 1, or any pain → Rest. Load only ever rises when you did the work AND feel recovered — never by the calendar. Coming back from a layoff or an injury window forces a Repeat first (no jump).`;
+  const formula = `Your call = f(goal met?, how you feel 1–5). Done + feel 4–5 → Progress (load steps up a notch). Done + feel 3 → Repeat (loads hold; your week moves on to its next day). Feel 2 → easier version, no added load. Feel 1, or any pain → Rest. Chest pain, dizziness or fainting → stop and see a doctor. Load only ever rises when you did the work AND feel recovered — never by the calendar. Coming back from a layoff or an injury window forces a Repeat first (no jump).`;
 
   // WHERE THIS LEADS — personalised to phase/week/progress.
   const lead = `You're in ${pd.name} — phase ${ph+1} of ${PHASES.length}, week ${wk}${cleared?`, ${cleared} progression${cleared===1?'':'s'} banked`:''}. Each phase earns the next, building toward the capstone: a 10K run plus 100 pushups, a 2-minute plank, and 100 squats in one session.`;
 
   // Personalised trend / age pacing.
   const trend = avg
-    ? `Your readiness has averaged ~${avg.toFixed(1)}/5 over your last ${recent.length} check-in${recent.length===1?'':'s'}${age?`, paced for age ${age}`:''} — that average is what tunes how fast you move.`
-    : (age ? `Paced for age ${age}: more recovery and a gentler ramp than a 25-year-old's program.` : '');
+    ? `Your readiness has averaged ~${avg.toFixed(1)}/5 over your last ${recent.length} check-in${recent.length===1?'':'s'} — each day's call comes from that day's two answers; three low days in a week switch you to a lighter spell.`
+    : (age ? `Built for 40+: more recovery and a gentler ramp than a 25-year-old's program.` : '');
 
   // FOOT REHAB / TAIL — takes priority over the phase-based reasoning below (spec §3.4: dayWhy() gets a
   // new top branch while a foot-rehab injury or its relapse-prevention tail is active). Read `kind`/`FOOT_CONDITION_NAMES`
@@ -191,17 +227,17 @@ function dayWhy() {
     "Connective tissue and bone adapt over months while muscle and cardio adapt in weeks, so we prep the structure before the stress (Bohm & Arampatzis, Sports Med 2015).",
     "Single-leg balance and hip work is the base that keeps knees and shins healthy once running starts." ]; }
   else if (ph >= 4) { line = "Get faster and more durable with quality sets and quick movements — not 100 grinding reps."; points = [
-    "Strength 2–3×/week at RIR 2–3 plus a little power (fast sit-to-stands, step-ups) and brief impact 'bone-snacks' beats high-volume daily work for 40+ (ACSM 2024; Pelland 2025).",
+    "Strength three times a week at RIR 2–3 beats high-volume daily work for 40+ (ACSM 2024; Pelland 2025).",
     "Near-daily training to failure raises injury risk without extra benefit at this age — quality and recovery win.",
     "Keep building toward the 10K with the +10% session cap and a lighter week every ~5 weeks." ]; }
   else if (hasRun) { line = "Each run grows at most ~10% over your longest recent run — no hero sessions."; points = [
-    "A single run that spikes far past what you've recently done is the strongest injury trigger, so we cap the jump, not the week (Johansen & Nielsen, BJSM 2025).",
+    "A single run that spikes far past what you've recently done is the strongest injury trigger, so we cap the jump, not the week (Frandsen, Nielsen et al., BJSM 2025).",
     "Run-walk on non-consecutive days keeps impact tolerable while tendons and bone catch up.",
     "Novice and 40+ runners are the highest-risk group — easing in is the whole point." ]; }
   else if (hasStr) { line = "Strength is your #1 injury insurance — and we stop 2–3 reps short of failure."; points = [
-    "Resistance training cuts overuse injuries roughly in half (Lauersen, BJSM 2018) — the most evidence-backed thing in this program.",
+    "Strength training cut overuse injuries sharply in trials of younger athletes (Lauersen, BJSM 2018); the same reasoning puts it first here.",
     "Leave ~2–3 good reps in the tank (RIR 2–3); add load only after you hit your reps cleanly.",
-    "The heavy, slow calf and leg work is tendon-prep — it stiffens the tendons running will pound (Bohm & Arampatzis, 2015)." ]; }
+    "The calf raises and leg work are tendon-prep for the running to come (Bohm & Arampatzis, 2015)." ]; }
   else if (hasWalk) { line = "Easy, conversational cardio builds the aerobic base you can sustain without breaking down."; points = [
     "Easy, conversational pace (you can talk in full sentences) grows the engine with minimal injury risk.",
     "Aerobic fitness (VO₂max) is among the strongest predictors of long-term health (Kokkinos, JACC 2022).",
@@ -271,6 +307,31 @@ function renderToday() {
       <div class="divider"></div><p class="label">Where this leads</p><div class="sp-4"></div><p class="body-dim">${escHtml(why.lead)}</p>
       ${why.trend?`<div class="divider"></div><p class="label">Your trend</p><div class="sp-4"></div><p class="body-dim">${escHtml(why.trend)}</p>`:''}
     </div></div>`;
+  // PHASE 2 → 3 GATE (v2.5.0): the exit criteria the phase page has always listed, now actually asked
+  // (program.js runGate). Shown once it is close: the final week, held at the boundary, or the run standard met.
+  const gateCard = (() => {
+    if (typeof runGateDue !== 'function' || !runGateDue()) return '';
+    const g = runGate(), raw = (getRun().gate || {});
+    const yn = (key, label) => { const v = raw[key];
+      return `<div class="sp-12"></div><p class="label" style="margin:0 0 6px;">${escHtml(label)}</p>
+        <div class="chip-row" data-gate="${key}" role="radiogroup" aria-label="${escHtml(label)}">
+          <button class="chip yes ${v === true ? 'active' : ''}" data-val="yes" role="radio" aria-checked="${v === true ? 'true' : 'false'}">Yes</button>
+          <button class="chip no ${v === false ? 'active' : ''}" data-val="no" role="radio" aria-checked="${v === false ? 'true' : 'false'}">Not yet</button>
+        </div>`; };
+    return `<div class="card-block milestone" style="margin-bottom:12px;"><div class="stripe"></div><div class="card" style="padding:14px 16px;">
+      <span class="label" style="color:var(--milestone);">Before Build · three checks</span><div class="sp-4"></div>
+      <div class="body-dim" style="font-size:14px;">Build runs are continuous. It opens when all three are true${g.held ? '. You have finished the last week, so it opens the moment they are' : ''}.</div>
+      <div class="sp-12"></div><p class="label" style="margin:0 0 4px;">Run 5 min × 5 rounds</p>
+      <p class="body" style="margin:0;">${g.ran ? `${svgUse('ic-check',13)} Done` : `Not yet: your longest run so far is ${g.best || 0} of ${RUN_GATE} min`}</p>
+      ${yn('shin', 'No morning shin tenderness for the last 7 days')}
+      ${yn('dist', 'Covered 5K in one run-walk session')}
+    </div></div>`;
+  })();
+  // HEALTH CHECK (v2.5.0): a persona created before the check existed is asked once, quietly, below the day's
+  // work; a persona with a flagged answer and no all-clear gets the reminder in the banner slot instead.
+  const healthAsk = (state.profile && !state.profile.health)
+    ? `<div class="card-block" style="margin-bottom:12px;"><div class="stripe"></div><div class="card bordered" style="padding:14px 16px;"><span class="label">New · one-minute health check</span><div class="sp-4"></div><div class="body-dim">Six yes-or-no questions any trainer would ask before a program like this. <button class="more" data-go="health">Answer it &rarr;</button></div></div></div>` : '';
+  const healthHold = (() => { const h = state.profile && state.profile.health; return !!(h && h.flags && h.flags.length && !h.clearedAt); })();
   // BACKUP NUDGE: the only off-device copy is a manual export. If it's been >7 days (or never),
   // prompt a one-tap backup. Dismissible for the session (state._backupNudgeDismissed).
   const backupNudge = (() => {
@@ -289,10 +350,11 @@ function renderToday() {
   // One coaching banner max (research: a banner is a thin frame, not a hero) — priority injury > layoff > deload.
   const banners = (() => {
     const sc = standingCall();
-    if (sc) return `<div class="card-block ${sc.cls}" style="margin-bottom:12px;"><div class="stripe"></div><div class="card" style="padding:14px 16px;"><span class="label">${escHtml(sc.label)}</span><div class="sp-4"></div><div class="headline serif">${escHtml(sc.title)}</div><div class="sp-4"></div><div class="body-dim">${sc.action}${escHtml(footClinicianNudgeText())} <button class="more" data-go="check">Re-check pain &rarr;</button></div></div></div>`;
+    if (sc) return `<div class="card-block ${sc.cls}" style="margin-bottom:12px;"><div class="stripe"></div><div class="card" style="padding:14px 16px;"><span class="label">${escHtml(sc.label)}</span><div class="sp-4"></div><div class="headline serif">${escHtml(sc.title)}</div><div class="sp-4"></div><div class="body-dim">${sc.action}${escHtml(footClinicianNudgeText())} <button class="more" data-go="check">${(state.injury && state.injury.kind === 'medical') ? 'Cleared by a doctor? Check in' : 'Re-check pain'} &rarr;</button></div></div></div>`;
     // DISMISSIBLE LAYOFF BANNER: a forward clock jump (or a clock fix) can manufacture a bogus "time off".
     // "I didn't take time off" records today as an active day (layoffDismissedOn), which zeroes the
     // effective gap above — so the banner disappears without a separate suppression check here.
+    if (healthHold) return `<div class="card-block strength" style="margin-bottom:12px;"><div class="stripe"></div><div class="card" style="padding:14px 16px;"><span class="label">Medical all-clear first</span><div class="sp-4"></div><div class="body-dim">Your health check has an answer a doctor should see before you train. <button class="more" data-go="health">Review or mark cleared &rarr;</button></div></div></div>`;
     if (layoff) return `<div class="card-block milestone" style="margin-bottom:12px;"><div class="stripe"></div><div class="card" style="padding:14px 16px;"><div class="rx-head"><span class="label" style="color:var(--milestone);">${escHtml(layoff.title)} · ${layoff.gap} days off</span><button class="icon" id="layoff-dismiss" aria-label="Dismiss — I didn't take time off" style="background:none;border:none;color:var(--paper-dim);font-size:18px;line-height:1;">×</button></div><div class="sp-4"></div><div class="body-dim">${escHtml(layoff.msg)} <button class="more" id="layoff-not-off">I didn't take time off</button></div></div></div>`;
     if (deloadActive()) return `<div class="card-block cardio" style="margin-bottom:12px;"><div class="stripe"></div><div class="card" style="padding:14px 16px;"><span class="label" style="color:var(--cardio);">Lighter week</span><div class="sp-4"></div><div class="body-dim">Back off ~40% today — fewer sets, one notch easier. We cut the load, not stop, to let hidden fitness surface.</div></div></div>`;
     return '';
@@ -306,6 +368,7 @@ function renderToday() {
     ${whyPanel}
     <div class="sp-8"></div>
     ${banners}
+    ${gateCard}
     ${lastToday ? (() => {
       // DAY-GATE: already checked in today → call up top + done/countdown. Next session locks until the
       // next local calendar day (msUntilTomorrow), so you can't run ahead. One session a day.
@@ -324,6 +387,10 @@ function renderToday() {
     ${(() => {
       if (standingCall()) return '';   // the recovering card above is the active call
       const lastAny = state.checks[state.checks.length - 1];
+      // BACK AFTER A GAP (v2.5.0): 3–14 days away used to get no response at all — the "Still standing" card
+      // covers 2 days and the layoff banner starts at 15. The dismissal-aware gap, so "I didn't take time off" holds.
+      const awayDays = lastAny ? ((typeof effectiveLayoffGap === 'function') ? effectiveLayoffGap() : daysSinceLastCheck()) : 0;
+      if (!layoff && awayDays >= 3) return `<div class="card-block mobility" style="margin-bottom:12px;"><div class="stripe"></div><div class="card" style="padding:14px 16px;"><span class="label" style="color:var(--mobility);">Back after ${awayDays} days</span><div class="sp-4"></div><div class="headline serif">Coming back is the hard part.</div><div class="sp-4"></div><div class="body-dim">Today counts. Pick up where the plan is.</div></div></div>`;
       const carried = (!layoff && lastAny && lastAny.date !== isoToday() && daysSinceLastCheck() <= 2 && ['rest','modify','repeat'].includes(lastAny.decision)) ? lastAny : null;
       if (!carried) return '';
       const o = OUTCOMES[carried.decision] || OUTCOMES.repeat;
@@ -356,7 +423,7 @@ function renderToday() {
     }).join('')}</div></div>
     <div class="sp-12"></div>
     <button data-go="check">Daily check-in</button>`}
-    ${backupNudge ? `<div class="sp-24"></div>${backupNudge}` : ''}
+    ${healthAsk ? `<div class="sp-24"></div>${healthAsk}` : (backupNudge ? `<div class="sp-24"></div>${backupNudge}` : '')}
     <div class="sp-16"></div>
   </div>`;
 }
@@ -384,6 +451,12 @@ function bindToday() {
   if (layoffOff) layoffOff.addEventListener('click', clearLayoff);
   const layoffX = document.getElementById('layoff-dismiss');
   if (layoffX) layoffX.addEventListener('click', clearLayoff);
+  // Phase 2 → 3 gate answers (program.js runGateAnswer persists; passing may open Build on the spot).
+  document.querySelectorAll('[data-gate] [data-val]').forEach(el => el.addEventListener('click', () => {
+    const passed = runGateAnswer(el.parentElement.getAttribute('data-gate'), el.getAttribute('data-val') === 'yes');
+    if (passed) toast('Build is open', 'success');
+    render();
+  }));
 }
 
 // ---------- CHECK ----------
@@ -437,6 +510,13 @@ function footBreadcrumb(t) {
   return 'Hurting: ' + footSideLabel(t._footSide) + (zone ? ' · ' + zone : '');
 }
 // The 4-chip red-flag screener content (spec §3.1.5 / EVIDENCE-FOOT.md §5) — any chip selected sets redFlag.
+// Symptoms that are never a training injury (v2.5.0). Any one of them → the medical stop (engine.js MEDICAL_STOP).
+const MED_SYMPTOMS = [
+  ['chest',  'Chest pain, pressure or tightness'],
+  ['dizzy',  'Dizzy or light-headed'],
+  ['faint',  'Fainted, or nearly did'],
+  ['breath', 'Far more breathless than usual'],
+];
 const FOOT_SCREEN_FLAGS = [
   ['bone', 'Pinpoint sore spot on one bone'],
   ['rest', 'Pain at rest or at night'],
@@ -530,8 +610,19 @@ function renderCheck() {
   const reChk = injuryActive();
   const gl = { done:'Goal met', partial:'Partial goal', missed:'Goal missed' }[t.goalMet] || 'Goal not set';
   return `<div class="screen">
-    ${reChk ? `<p class="body-dim">Still sore, or good to ease back in?</p><div class="sp-20"></div>` : `<div class="sp-8"></div>`}
-    ${t.hurt ? (t._footView ? `
+    ${reChk ? `<p class="body-dim">${(state.injury && state.injury.kind === 'medical') ? 'Only carry on once a doctor has cleared you. If the symptoms are back, flag them again below.' : 'Still sore, or good to ease back in?'}</p><div class="sp-20"></div>` : `<div class="sp-8"></div>`}
+    ${t._med ? `
+    <button class="chk-min" data-clearmed aria-label="Change your goal or feeling answer">${gl} · Feel ${t.feel?`${t.feel}/5`:'—'} <span class="more">change</span></button>
+    <div class="sp-12"></div>
+    <div class="card-block strength"><div class="stripe"></div><div class="card" style="padding:14px 16px;">
+      <div class="title">Tap anything that is true today</div>
+      <div class="sp-12"></div>
+      <div class="col" style="gap:8px;" role="group" aria-label="Symptoms">${MED_SYMPTOMS.map(([k, label]) => { const on = (t._medFlags || []).includes(k);
+        return `<button type="button" class="chip screen-chip health-chip${on ? ' active' : ''}" data-med="${k}" aria-pressed="${on ? 'true' : 'false'}">${escHtml(label)}</button>`; }).join('')}</div>
+      <div class="sp-12"></div>
+      <div class="body-dim" style="font-size:14px;">If it is happening right now and it is severe, stop and call your emergency number.</div>
+    </div></div>
+    ` : t.hurt ? (t._footView ? `
     <button class="chk-min" data-clearhurt aria-label="Change your goal or feeling answer">${gl} · Feel ${t.feel?`${t.feel}/5`:'—'} <span class="more">change</span></button>
     <div class="sp-8"></div>
     <button class="foot-back" id="foot-whole-body" aria-label="Back to the whole-body map">&larr; whole body</button>
@@ -573,6 +664,8 @@ function renderCheck() {
         </div>
       </div></div>`
     : `<button class="hurt-toggle" id="chk-hurt">Something hurts?</button>`}
+    <div class="sp-12"></div>
+    <button class="more" id="chk-med">Chest pain, dizzy or faint?</button>
     <div class="sp-16"></div>
     <p class="body-dim" style="font-size: 14px;">How you feel drives the call — flag pain or feel rough and it eases you back, keeping pain low and gone by morning.</p>
     ${(!state.checks || state.checks.length === 0) ? `<div class="sp-8"></div><p class="body-dim" style="font-size:14px;">Your two answers become your call for today — the app's read on whether to push, hold, ease off, or rest.</p>` : ''}
@@ -584,6 +677,7 @@ function renderCheck() {
 // the answer (the hurt path drives a Rest/injury call regardless of goal/feel), so >=1 selected part enables it.
 function chkReady(t) {
   if (!t) return false;
+  if (t._med) return !!(t._medFlags && t._medFlags.length);   // symptom card: at least one symptom is the answer
   if (t.hurt) {
     if (!(t.parts && t.parts.length)) return false;   // hurt mode: must mark WHERE it hurts (re-check pre-seeds the prior spot)
     // A foot part additionally needs the drill-down finished: zone, (ball only) neural, and the screener —
@@ -627,7 +721,7 @@ function checkFooter() {
   const ready = chkReady(t);
   // In hurt mode the "Nothing hurts — clear" escape lives here (not in the scroll area) so the body figure
   // can fill the screen with no scroll. Single primary CTA otherwise.
-  const clear = t.hurt ? `<button class="onb-back ghost" data-clearhurt>Nothing hurts</button>` : '';
+  const clear = t._med ? `<button class="onb-back ghost" data-clearmed>None of these</button>` : (t.hurt ? `<button class="onb-back ghost" data-clearhurt>Nothing hurts</button>` : '');
   // aria-describedby only when the #chk-gate hint actually exists (it's rendered in the non-hurt branch only).
   return `<div class="wiz-nav">${clear}<button class="onb-next" id="chk-go" ${ready?'':'disabled'}${t.hurt ? '' : ' aria-describedby="chk-gate"'}>See the call</button></div>`;
 }
@@ -682,6 +776,16 @@ function bindCheck() {
   if (pspot) pspot.addEventListener('click', () => { state._chk.hurt = true; state._chk.painChecked = true; state._focusAfter = '.bm-seg[data-part]'; render(); });
   const psharp = document.getElementById('chk-pain-sharp');
   if (psharp) psharp.addEventListener('click', () => { state._chk.hurt = true; state._chk.painChecked = true; state._focusAfter = '.bm-seg[data-part]'; render(); });
+  // Medical symptom card (v2.5.0): open, toggle symptoms in place, back out.
+  const med = document.getElementById('chk-med');
+  if (med) med.addEventListener('click', () => { state._chk._med = true; state._chk._medFlags = []; state._focusAfter = '[data-med]'; render(); });
+  document.querySelectorAll('[data-med]').forEach(el => el.addEventListener('click', () => {
+    const f = state._chk._medFlags || (state._chk._medFlags = []), k = el.getAttribute('data-med'), i = f.indexOf(k);
+    if (i >= 0) f.splice(i, 1); else f.push(k);
+    el.classList.toggle('active', i < 0); el.setAttribute('aria-pressed', i < 0 ? 'true' : 'false');
+    refreshGo();
+  }));
+  document.querySelectorAll('[data-clearmed]').forEach(el => el.addEventListener('click', () => { state._chk._med = false; state._chk._medFlags = []; state._focusAfter = '#chk-med'; render(); }));
   // Clear / "nothing hurts" / "change" → back to the goal+feel questions.
   document.querySelectorAll('[data-clearhurt]').forEach(el => el.addEventListener('click', () => { state._chk.hurt = false; resetFootDraft(state._chk); state._chk.painChecked = false; state._focusAfter = '#chk-hurt'; render(); }));
   // "◀ whole body" — returns to the body map WITHOUT losing the drill-down answers (spec §3.1.2).
@@ -798,13 +902,16 @@ function bindCheck() {
     if (!chkReady(t)) return;
     // Hurt path: marking where it hurts is the answer; backfill neutral goal/feel so the stored record and
     // readiness trend stay valid (the call is Rest/injury regardless of these values).
-    if (t.hurt) { if (!t.goalMet) t.goalMet = 'partial'; if (!t.feel) t.feel = 2; }
-    const foot = footParamForSubmit(t);
-    const outcome = applyCheck(t.goalMet, t.feel, t.hurt, t.parts, t.redFlag, foot);
+    if (t.hurt || t._med) { if (!t.goalMet) t.goalMet = 'partial'; if (!t.feel) t.feel = 2; }
+    const foot = t._med ? null : footParamForSubmit(t);
+    // Symptom card → the medical stop (7th param). A chest tap on the body map is caught inside applyCheck.
+    const outcome = t._med
+      ? applyCheck(t.goalMet, t.feel, true, [], true, null, (t._medFlags || []).slice())
+      : applyCheck(t.goalMet, t.feel, t.hurt, t.parts, t.redFlag, foot);
     // Stashed for renderResult (spec §3.2/§3.5) — same convention as resultOutcome below: state._chk is
     // deleted right after this, so anything the result screen needs must be captured here first.
     state.ui.resultFoot = foot;
-    state.ui.resultFootHurt = !!t.hurt;
+    state.ui.resultFootHurt = !!t.hurt && !t._med;
     // A check-in is a user gesture — a good moment to lock in persistent storage.
     if (typeof ensurePersistentStorage === 'function' && !state.settings.storagePersisted) { try { ensurePersistentStorage(); } catch (_) {} }
     // QUOTA FAILURE VISIBLE: applyCheck's save can silently fail when the phone is full. The storage
@@ -861,7 +968,7 @@ function footGuideBlockHtml(kind, neural) {
 function footTailStartedBlockHtml(kind) {
   const name = FOOT_CONDITION_NAMES[kind] || 'your foot';
   return `<div class="sp-24"></div><p class="label" style="color:var(--mobility);">Recovery gate passed</p><div class="sp-8"></div>
-    <p class="body">${escHtml(name.charAt(0).toUpperCase() + name.slice(1))} cleared its recovery gate. For the next 5 weeks you'll get a light upkeep set twice a week while impact returns through the normal graded ramp — that's what keeps it from creeping back.</p>`;
+    <p class="body">${escHtml(name.charAt(0).toUpperCase() + name.slice(1))} cleared its recovery gate. For the next 5 weeks you'll get a light upkeep set twice a week while impact returns through the normal graded ramp. Five weeks is a sensible precaution, not a tested number: no trial has measured how long upkeep needs to last.</p>`;
 }
 function footGateFailedBlockHtml(kind, gate) {
   const failed = (FOOT_GATES[kind] || []).filter(q => !(gate && gate[q.key] === true));
@@ -914,7 +1021,7 @@ function renderResult(outcomeKey) {
 
 // ---------- CAPSTONE CELEBRATION (reaching the Target phase) ----------
 function renderCapstone() {
-  const sc = state.phase?.sessionsCleared ?? 0;
+  const sc = state.checks ? state.checks.length : 0;   // days shown up: every check-in day, not only the Progress ones
   return `<div class="screen cap-screen">
     <div class="cap-confetti" aria-hidden="true"><span>•</span><span>•</span><span>•</span><span>•</span><span>•</span><span>•</span><span>•</span><span>•</span></div>
     <div class="brand"><img class="brand-emblem" src="logo.webp" alt=""></div>
@@ -922,7 +1029,7 @@ function renderCapstone() {
     <div class="sp-8"></div>
     <h1 class="display-l serif cap-title">You reached the Target phase.</h1>
     <div class="sp-12"></div>
-    <p class="body" style="text-align:center;">${sc} sessions of showing up — the slow, unglamorous, do-it-every-day <em>hard part</em>. You built the engine. Now there's one test left:</p>
+    <p class="body" style="text-align:center;">${sc} days of showing up — the slow, unglamorous, do-it-every-day <em>hard part</em>. You built the engine. Now there's one test left:</p>
     <div class="sp-20"></div>
     <div class="card-block milestone"><div class="stripe"></div><div class="card" style="padding:16px;">
       <span class="label" style="color:var(--milestone);">THE CAPSTONE</span><div class="sp-8"></div>
@@ -1034,9 +1141,14 @@ function renderProgress() {
   return `<div class="screen">
     <div class="sp-4"></div>
     <div class="card" style="margin-bottom:10px;">
+      <span class="label" style="color:var(--mobility);">Showing up</span><div class="sp-8"></div>
+      <div class="headline serif">${state.checks.length} day${state.checks.length===1?'':'s'} shown up</div>
+      <div class="body-dim" style="margin-top:4px;">Every check-in counts, rest days included.</div>
+    </div>
+    <div class="card" style="margin-bottom:10px;">
       <span class="label">Program position</span><div class="sp-8"></div>
       <div class="headline serif">${escHtml(pd.name)} · Week ${state.phase?.week ?? 1}</div>
-      <div class="body-dim" style="margin-top:4px;">Session ${state.phase?.dayInWeek ?? 1} of ${pd.week.length} · ${cleared} session${cleared===1?'':'s'} cleared total</div>
+      <div class="body-dim" style="margin-top:4px;">Day ${state.phase?.dayInWeek ?? 1} of ${pd.week.length} · ${earnedOf(state.phase)} of ${pd.week.length} sessions earned this week · ${cleared} progression${cleared===1?'':'s'} in total</div>
     </div>
     ${state.checks.length === 0 ? `<div class="card"><span class="label" style="color:var(--mobility);">Your picture starts with day one</span><div class="sp-4"></div><div class="body-dim">Check in each day — your readiness trend and the mix of calls will build here.</div></div>` : `
     <div class="chart">
@@ -1091,14 +1203,14 @@ window.addEventListener('resize', () => { if (state.ui.screen === 'progress') dr
 // ---------- PHASE LIST / DETAIL ----------
 // Plain-language formula + the research each phase is based on (shown on the Phase tab).
 const PHASE_WHY = {
-  0: { formula: "For 4 weeks you do gentle, repeatable movement (walking, light bodyweight prep, mobility) plus a daily 2-tap check-in. You advance only when you can repeatedly hit easy goals AND feel good doing them — because tendons and bone strengthen far more slowly than muscle and heart, so this phase lets the slow tissue catch up before any load goes on. Cap: never raise a session more than ~10% over the prior week.",
-       refs: ["Bohm, Mersmann & Arampatzis — Sports Medicine, 2015 (tendon & bone adapt slower than muscle/cardio).","Johansen & Nielsen et al. — BJSM, 2025 (avoid >10% single-session spikes).","Saw, Main & Gastin — BJSM, 2016 (subjective wellbeing tracks readiness)."] },
+  0: { formula: "For 4 weeks you do gentle, repeatable movement (walking, light bodyweight prep, mobility) plus a daily 2-tap check-in. You advance only when you can repeatedly hit easy goals AND feel good doing them — because tendons and bone strengthen far more slowly than muscle and heart, so this phase lets the slow tissue catch up before any load goes on.",
+       refs: ["Bohm, Mersmann & Arampatzis — Sports Medicine, 2015 (tendon & bone adapt slower than muscle/cardio).","Frandsen, Nielsen et al. — BJSM, 2025 (avoid large single-session spikes).","Saw, Main & Gastin — BJSM, 2016 (subjective wellbeing tracks readiness)."] },
   1: { formula: "For 8 weeks the main job is strength, taken close to but never to failure (~2–3 reps in reserve). You advance by meeting strength goals while still feeling recovered — strength roughly halves injury risk and builds the capacity for running, and for the 40+ body stopping shy of failure gives nearly all the benefit with far less strain.",
        refs: ["Lauersen, Andersen & Andersen — BJSM, 2018 (strength training cuts injuries ~50%).","ACSM guidelines / Pelland et al., 2025 (2–3 reps in reserve; anti-failure for older adults).","Bohm, Mersmann & Arampatzis — Sports Medicine, 2015 (strength builds tendon/bone capacity)."] },
-  2: { formula: "Over 12 weeks you add running in tiny, controlled doses (run-walk intervals) on top of maintained strength. You advance only when you complete the run goal and feel recovered the next day — and never grow a run more than ~10% week to week, because a new runner's tendons, bone and joints are the limiter, not the lungs.",
-       refs: ["Johansen & Nielsen et al. — BJSM, 2025 (+10% session-spike cap limits running injury).","Bohm, Mersmann & Arampatzis — Sports Medicine, 2015 (slow tissue adaptation governs safe running).","Lauersen, Andersen & Andersen — BJSM, 2018 (maintained strength halves running injury)."] },
-  3: { formula: "For 16 weeks you steadily grow running distance and strength volume to raise aerobic fitness (VO₂max) — one of the strongest predictors of health and longevity. You advance by hitting progressively bigger goals while still feeling good, always under the +10% weekly cap and with strength still shy of failure.",
-       refs: ["Kokkinos et al. — JACC, 2022 (higher VO₂max strongly lowers mortality).","Johansen & Nielsen et al. — BJSM, 2025 (+10% load-spike cap during the build).","ACSM guidelines / Pelland et al., 2025 (progressive overload with 2–3 RIR)."] },
+  2: { formula: "Over 12 weeks you add running in tiny, controlled doses (run-walk intervals) on top of maintained strength. You advance only when you complete the run goal and feel recovered the next day — and each run grows at most ~10% over your longest run of the last 30 days (a minute at a time at the very start), because a new runner's tendons, bone and joints are the limiter, not the lungs. Build opens only when the three exit checks are met.",
+       refs: ["Frandsen, Nielsen et al. — BJSM, 2025 (single-session spikes over the 30-day longest run raise injury risk).","Bohm, Mersmann & Arampatzis — Sports Medicine, 2015 (slow tissue adaptation governs safe running).","Lauersen, Andersen & Andersen — BJSM, 2018 (maintained strength halves running injury)."] },
+  3: { formula: "For 16 weeks you steadily grow running distance and strength volume to raise aerobic fitness (VO₂max) — one of the strongest predictors of health and longevity. You advance by hitting progressively bigger goals while still feeling good, always under the +10% per-run cap and with strength still shy of failure.",
+       refs: ["Kokkinos et al. — JACC, 2022 (higher VO₂max strongly lowers mortality).","Frandsen, Nielsen et al. — BJSM, 2025 (per-run spike cap during the build).","ACSM guidelines / Pelland et al., 2025 (progressive overload with 2–3 RIR)."] },
   4: { formula: "The capstone: sharpen everything toward one session — a 10K plus 100 pushups, a 2-minute plank, and 100 squats — by peaking aerobic fitness and strength endurance. You attempt it only when your check-ins confirm you're recovered and ready, never forcing it on a tired body, because readiness is the gate that keeps a hard effort from becoming an injury.",
        refs: ["Kokkinos et al. — JACC, 2022 (peak VO₂max underpins the 10K demand).","Saw, Main & Gastin — BJSM, 2016 (subjective readiness gates peak/test efforts).","Lauersen, Andersen & Andersen — BJSM, 2018 (accumulated strength protects the capstone effort)."] },
 };
@@ -1132,11 +1244,11 @@ function renderPhaseDetail(index) {
     <div class="sp-24"></div><p class="label">Focus this phase</p><div class="sp-8"></div>
     ${p.focus.map(f=>`<p class="body" style="margin:4px 0;">•  ${escHtml(f)}</p>`).join('')}
     <div class="sp-20"></div><p class="label">Exit criteria</p><div class="sp-8"></div>
-    ${p.exit.map(f=>`<p class="body" style="margin:4px 0;">•  ${escHtml(f)}</p>`).join('')}
+    ${phaseExitList(p).map(f=>`<p class="body" style="margin:4px 0;">•  ${escHtml(f)}</p>`).join('')}
     ${PHASE_WHY[p.index]?`<div class="divider"></div><p class="label" style="color:var(--milestone);">The formula</p><div class="sp-8"></div><p class="body">${escHtml(PHASE_WHY[p.index].formula)}</p><div class="sp-12"></div><p class="label">References</p><div class="sp-8"></div>${PHASE_WHY[p.index].refs.map(r=>`<p class="body-dim" style="font-size:14px;margin:3px 0;">${escHtml(r)}</p>`).join('')}`:''}
     <div class="divider"></div><p class="label">Sample week</p><div class="sp-12"></div>
     ${p.week.map(d=>`<div style="margin-bottom:12px;"><div class="title-sm" style="color:var(--paper-dim); margin-bottom:6px;">${escHtml(d.day)}</div>
-      ${d.blocks.map(b=>`<div class="card-block ${b.kind}" style="margin-bottom:6px;"><div class="stripe"></div>
+      ${d.blocks.map(runBlockSample).map(b=>`<div class="card-block ${b.kind}" style="margin-bottom:6px;"><div class="stripe"></div>
         <div class="card" style="padding:10px 12px;"><span class="label">${escHtml(b.label)}</span><div style="margin-top:2px;font-size: 17px;">${escHtml(b.title)}</div></div></div>`).join('')}
       </div>`).join('')}
     <div class="sp-32"></div>
@@ -1194,6 +1306,10 @@ function renderSettings() {
       ? `<p class="body-dim" style="font-size:16px;">${svgUse('ic-check',13)} On-device storage: <strong style="color:var(--mobility);">protected</strong> — the system won't evict your data.</p>`
       : `<button class="secondary" id="s-persist">On-device storage: best-effort (tap to protect)</button><p class="help" style="margin-top:6px;">Ask the system to protect your data from automatic cleanup.</p>`}
     <div class="divider"></div>
+    <p class="label">Health</p><div class="sp-12"></div>
+    <button class="secondary" data-go="health">Health check</button>
+    <p class="help" style="margin-top:6px;">${(() => { const h = state.profile && state.profile.health; if (!h) return 'Not answered yet.'; if (!h.flags || !h.flags.length) return 'Answered: nothing flagged.'; return h.clearedAt ? 'Answered: flagged, and marked cleared by a doctor.' : 'Answered: flagged. See a doctor before training.'; })()}</p>
+    <div class="divider"></div>
     <p class="label">Data</p><div class="sp-12"></div>
     <button class="secondary" data-go="log">Activity log</button><div class="sp-8"></div>
     <button class="secondary" id="s-export">Export backup (JSON)</button><div class="sp-8"></div>
@@ -1205,7 +1321,7 @@ function renderSettings() {
     <p class="help" style="margin-top:6px;">Export saves your whole history (incl. injuries &amp; log). Import restores it on any device. Reset auto-saves a backup first.</p>
     <div class="divider"></div>
     <p class="label">How the call is made</p><div class="sp-8"></div>
-    <p class="body-dim" style="font-size: 16px;">Each day you answer two things: did you meet the goal, and how do you feel. The app maps that to one of four calls. Progress only when you did the work and feel good or great. Feel rough, it gives an easier version. Feel wrecked or flag pain, it rests you. Anything in between repeats the session so you consolidate before adding load.</p>
+    <p class="body-dim" style="font-size: 16px;">Each day you answer two things: did you meet the goal, and how do you feel. The app maps that to one of four calls. Progress only when you did the work and feel good or great. Feel rough, it gives an easier version. Feel wrecked or flag pain, it rests you. Anything in between holds your loads where they are while your week moves on to its next day. Chest pain, dizziness or fainting is never a training call: the app tells you to stop and see a doctor.</p>
     <div class="divider"></div>
     <p class="label">About</p><div class="sp-8"></div>
     <p class="body">The Hard Part v${APP_VERSION}.</p>
@@ -1224,6 +1340,36 @@ function renderSettings() {
       ].map(c=>`<p class="body-dim" style="font-size: 14px; margin:4px 0;">${escHtml(c)}</p>`).join('')}
     <div class="sp-32"></div>
   </div>`;
+}
+// ---------- HEALTH CHECK screen (Settings → Health check; Today's prompt) ----------
+function renderHealth() {
+  const h = (state.profile && state.profile.health) || null;
+  if (!state._health) state._health = { flags: h && h.flags ? h.flags.slice() : [] };
+  setTimeout(bindHealth, 0);
+  const flagged = state._health.flags.length > 0;
+  return `<div class="screen">
+    <div class="sp-8"></div>
+    ${healthFormHtml(state._health.flags)}
+    <div class="sp-20"></div>
+    <button id="health-save">Save</button>
+    <div id="health-cleared-wrap"${flagged ? '' : ' hidden'}><div class="sp-8"></div><button class="secondary" id="health-cleared">A doctor has cleared me to exercise</button></div>
+    <div class="sp-16"></div>
+  </div>`;
+}
+function bindHealth() {
+  if (state.ui.screen !== 'health' || !state._health) return;
+  const f = state._health.flags;
+  bindHealthChips(f, () => { const w = document.getElementById('health-cleared-wrap'); if (w) w.hidden = f.length === 0; });
+  const save = (cleared) => {
+    if (!state.profile) return;
+    state.profile.health = { flags: f.slice(), at: Date.now(), clearedAt: (cleared && f.length) ? Date.now() : null };
+    logEvent('profile', f.length ? `Health check: ${f.length} answer${f.length === 1 ? '' : 's'} flagged${cleared ? ' · marked cleared by a doctor' : ' · see a doctor first'}` : 'Health check: nothing flagged');
+    delete state._health;
+    toast(f.length && !cleared ? 'Saved. See a doctor before you train.' : 'Saved', f.length && !cleared ? 'error' : 'success');
+    goBack('today');
+  };
+  const s = document.getElementById('health-save'); if (s) s.addEventListener('click', () => save(false));
+  const c = document.getElementById('health-cleared'); if (c) c.addEventListener('click', () => save(true));
 }
 function bindSettings() {
   if (state.ui.screen !== 'settings') return;   // deferred bind fired after navigating away

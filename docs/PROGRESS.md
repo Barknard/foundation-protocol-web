@@ -290,3 +290,41 @@ silently, so what updates is the web layer, which is the whole app apart from th
 - **Verification:** 17 checks in a simulated APK (browser with a separate "device" origin and "site" origin),
   the 23 web checks, both sims, figures byte-identical, and a run on the Android emulator (see the commit message).
 - **Still needs a new APK:** a change to `sw.js` itself, a Capacitor plugin, or the Android wrapper.
+
+## 2026-11-30 (cont.) — Four rule changes from the critical review (v2.5.0)
+Eddie picked option (a) on all four after `docs/CRITIQUE-2026-11-30.md`. This is the first release that reaches
+installed APKs by itself (v2.4.1 live update).
+
+1. **Safety and honesty.**
+   - *Health check:* onboarding step 3 of 4 and Settings → Health check. Six yes-or-no answers; any one means
+     "Talk to a doctor first". It advises and records; it does not block. A persona from before the check is
+     asked once on Today. A flagged answer with no all-clear shows "Medical all-clear first" until
+     "A doctor has cleared me".
+   - *Medical stop:* chest pain, dizziness, fainting or unusual breathlessness (a symptom card on the check-in,
+     or a tap on the body map's chest) now gives "Stop and get checked — see a doctor before your next session"
+     and "See a doctor before training" on Today. Before, chest pain took the sore-knee path.
+   - *False strings corrected:* age and weight help text, the readiness-average line, the Phase 3 and 4
+     summaries and focus lists, "eccentric calf protocol enters", "heavy slow calf work", the bone-snacks
+     line, the weekly-10% wording, "comes back much faster", the foot upkeep claim, and the citation author.
+     Weight now does something real: the Phase 0 protein line is the user's own grams (1.6 g per kg).
+2. **Run progression.** Running is one number per persona (minutes of running in a build / long session).
+   It starts at 5, grows at most 10% a run (a minute at a time below 10), holds on Repeat, and is capped per
+   phase. All-good path through Phase 2: 5, 6, 7 … 20, 22, 24, 25. **Phase 2 → 3 is gated** on the exit
+   criteria the phase page always listed: a recorded 25-minute run, plus two yes/no answers on Today. Build's
+   first long run is 25 minutes; the old template opened at 45. An existing persona's number is seeded from
+   what it logged Done in the last 30 days, so nobody is cut and nobody is jumped.
+3. **Repeat.** It now moves to the next day of the week and earns nothing; loads, run minutes, week and phase
+   hold. Strength days no longer stack back to back, and "Done / OK" no longer repeats Monday forever. The
+   week counts up on its 7th Progress. Title is now "Repeat this level".
+4. **Showing up.** Progress leads with "N days shown up" (every check-in day); progressions are a separate
+   count. The capstone counts days. 3 to 14 days away now gets "Back after N days — Coming back is the hard
+   part. Today counts."
+
+**Data:** `state.phase.earned` and `state.run` are new and persisted at every persistence point; older saves
+and backups load unchanged (`earnedOf()`, `seedRun()`).
+**Verification:** `_daysim` 23/23; `_daysim-fixes` 24/24 (S16–S24 are new and pin each rule); a 26-step journey
+through the real screens with a movable clock; the 23 web-update checks; the 17 simulated-APK checks; figures
+byte-identical. The journey caught one real crash before release (Today read a flag declared below its use).
+**Not done, deliberately:** a back region on the body map and Rest's colour on the Progress screen (both are
+looks), numeric lightening of lifts on deload days, a pain scale, the weekly review, an ending, a cue or
+reminder. All still open in the critique.

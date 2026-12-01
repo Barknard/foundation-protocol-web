@@ -42,7 +42,7 @@ const PHASES = [
     index: 0, name: 'Infrastructure', weeks: 'Weeks 1 – 4', totalWeeks: 4,
     summary: 'No training stress. Build the support system. Walking, daily PT, protein dialed in, baseline measurements logged.',
     focus: ['Walk daily, build to 60 min on Saturday', 'PT every morning, no skipped days', 'Protein 1.6 g/kg per day', 'Sunday review'],
-    exit:  ['Walk 60 min comfortably', '30 sec single-leg eyes closed', '160 g/day protein consistent'],
+    exit:  ['Walk 60 min comfortably', '30 sec single-leg eyes closed', 'Protein about 1.6 g per kg a day, consistent'],   // phaseExitList() turns the last one into the user's own grams
     week: [ day('Mon',['ptFull','walk30']), day('Tue',['ptFull','rest']), day('Wed',['ptFull','walk30']),
             day('Thu',['ptLight','rest']), day('Fri',['ptFull','walk30']), day('Sat',['ptFull','walk40']),
             day('Sun',['ptLight','hooper']) ],
@@ -58,7 +58,7 @@ const PHASES = [
   },
   {
     index: 2, name: 'Run Introduction', weeks: 'Weeks 13 – 24', totalWeeks: 12,
-    summary: 'Run-walk intervals begin, 2× weekly, starting at 1 min run / 4 min walk × 5 rounds. Single-session cap: never run more than +10% over your longest run in the past 30 days. Eccentric calf protocol enters.',
+    summary: 'Run-walk intervals begin, 2× weekly, starting at 1 min run / 4 min walk × 5 rounds. Each run grows at most 10% over your longest run of the past 30 days (a minute at a time at the very start), up to 5 min runs × 5 rounds. Build opens when the three exit checks are met.',
     focus: ['Run-walk 2× weekly, non-consecutive days', 'Strength 2× weekly continues', '+10% rule: cap vs 30-day longest', 'Sunday review'],
     exit:  ['Run 5 min continuous × 5 rounds', 'No morning shin tenderness for 7 days', '5K total run-walk distance'],
     week: [ day('Mon',['ptFull','strA']), day('Tue',['ptFull','rw1']), day('Wed',['ptFull','strB']),
@@ -67,8 +67,8 @@ const PHASES = [
   },
   {
     index: 3, name: 'Build', weeks: 'Weeks 25 – 40', totalWeeks: 16,
-    summary: 'Continuous running becomes possible. Three running sessions per week: two easy, one harder. Polarized 80/20 distribution. Strength can move to 3× weekly.',
-    focus: ['3 runs weekly: 2 easy, 1 hard', '80% easy / 20% hard distribution', 'Strength can move to 3× weekly', 'Sunday review'],
+    summary: 'Continuous running becomes possible. Three running sessions per week: an easy run, a run-walk form session and a long run that grows at most 10% at a time. Strength stays at two sessions a week.',
+    focus: ['3 runs weekly: easy, run-walk, long', 'All running at an easy, can-still-talk effort', 'Strength 2× weekly continues', 'Sunday review'],
     exit:  ['5K continuous run at conversational pace', '50 pushups in one unbroken set', 'Resting HR down 5 – 10 bpm'],
     week: [ day('Mon',['ptFull','strA']), day('Tue',['ptLight','easyRun']), day('Wed',['ptFull','strB']),
             day('Thu',['ptLight','rw3']), day('Fri',['ptFull','rest']), day('Sat',['ptLight','longRun']),
@@ -77,13 +77,166 @@ const PHASES = [
   {
     index: 4, name: 'Target', weeks: 'Weeks 41+', totalWeeks: 99,
     summary: 'Build toward THE capstone — 10K run + 100 pushups + a 2-minute plank + 100 squats, completed in a single session. You get there with quality strength sets (RIR 2-3), a little power, and the 10K build — not by grinding hundreds of reps every day, which raises injury risk at 40+ for no extra gain.',
-    focus: ['Train the capstone movements with quality sets, not daily max volume', '4 runs weekly: 2 easy, 1 tempo, 1 long — building to 10K', 'Strength + a little power 2-3× weekly', '+10% session cap and the lighter week still apply'],
+    focus: ['Train the capstone movements with quality sets, not daily max volume', '3 runs weekly: easy, intervals, long — building to 10K', 'Strength 3× weekly at RIR 2-3', '+10% session cap and the lighter week still apply'],
     exit:  ['THE CAPSTONE: 10K run + 100 pushups + a 2-minute plank + 100 squats in one session', '10K continuous run under ~60 minutes', 'Strength + power held with a deload every ~5 weeks'],
     week: [ day('Mon',['opmAm','loaded']), day('Tue',['opmCore','easyRun']), day('Wed',['opmAm','loaded']),
             day('Thu',['opmCore','tempo']), day('Fri',['opmAm','rest']), day('Sat',['ptFull','longRun10k']),
             day('Sun',['opmCore','hooper']) ],
   },
 ];
+
+// ============================================================
+// EARNED SESSIONS vs. THE DAY OF THE WEEK (v2.5.0)
+// ------------------------------------------------------------
+// Until v2.4 the pointer only moved on Progress, so a Repeat showed the SAME session again
+// tomorrow: hard days stacked back to back, and "Done / OK" every day repeated Monday forever.
+// Now two things are tracked separately:
+//   dayInWeek — where you are in the weekly rotation. Moves on Progress AND on Repeat, wraps
+//               Sun → Mon. This is only the calendar; it earns nothing.
+//   earned    — sessions banked toward finishing this program week. Rises ONLY on Progress.
+//               The week (and so the phase, the deload cadence, the lifts) advances when
+//               earned reaches the week's length — exactly as before for an all-Progress run.
+// Modify and Rest still hold the day: "same session, easier" and "resume where you left off".
+// A pointer saved before v2.5.0 has no `earned`; its old meaning was dayInWeek - 1.
+// ============================================================
+function earnedOf(p) { return (p && typeof p.earned === 'number') ? p.earned : Math.max(0, ((p && p.dayInWeek) || 1) - 1); }
+
+// ============================================================
+// RUN MINUTES (v2.5.0) — the "+10% over your longest run in 30 days" rule, enforced
+// ------------------------------------------------------------
+// The run blocks used to be fixed text, so Phase 2 repeated 5 and 10 minutes of running for
+// 12 weeks and Phase 3 then opened at 30 and 45: a 200-350% jump the copy itself forbade.
+// Now running is ONE number per persona — state.run.mins, the minutes of running in a
+// build / long session — and every run block is written from it:
+//   • it starts at RUN_START (5 = 1 min × 5 rounds);
+//   • a Progress on a build / long run day grows it by runGrow(): +10%, or +1 minute while 10%
+//     is less than a minute (below 10 minutes of running, +10% is not a whole step);
+//   • a Repeat holds it; an easy session is about two-thirds of it and never grows it;
+//   • each phase caps it (RUN_PHASE_CAP); the Phase 2 cap is the Phase 2 exit standard;
+//   • a return from 4+ weeks off (layoff level 2-3) sends it back to RUN_START.
+// state.run.done keeps the dated minutes of every run checked "Done" (last 45 days) — the
+// record behind "your longest run in 30 days" and behind the Phase 2 gate.
+// Tempo intervals keep their fixed text: they are never longer than the long run.
+// ============================================================
+const RUN_START = 5;                         // minutes of running in the first run-walk session
+const RUN_GATE = 25;                         // Phase 2 exit standard: 5 min runs × 5 rounds
+const RUN_PHASE_CAP = { 2: 25, 3: 45, 4: 70 };
+const RUN_KIND = { rw1: 'build', rw2: 'build', rw3: 'easy', easyRun: 'easy', longRun: 'long', longRun10k: 'long' };
+// What the fixed templates prescribed before v2.5.0 — used ONCE, to seed the 30-day record from history.
+const OLD_RUN_MIN = { rw1: 5, rw2: 10, rw3: 24, easyRun: 30, longRun: 45, longRun10k: 60 };
+function runGrow(mins) { return Math.max(mins + 1, Math.floor(mins * 1.1)); }
+function _dateMs(iso) { return new Date(iso + 'T00:00:00').getTime(); }
+// First use on a persona saved before v2.5.0: rebuild the record from the last 30 days of check-ins
+// (a run day checked "Done" under the old templates = that template's minutes), and hold there —
+// nobody's running is cut, and nobody is jumped.
+function seedRun() {
+  const done = [], cut = Date.now() - 30 * 86400000;
+  (state.checks || []).forEach(c => {
+    if (!c || c.hurt || !c.date || String(c.goalMet).toLowerCase() !== 'done' || _dateMs(c.date) < cut) return;
+    const d = PHASES[c.phase] && PHASES[c.phase].week[(c.dayInWeek || 1) - 1]; if (!d) return;
+    let m = 0; d.blocks.forEach(b => { if (OLD_RUN_MIN[b.key] > m) m = OLD_RUN_MIN[b.key]; });
+    if (m) done.push({ date: c.date, mins: m });
+  });
+  const longest = done.reduce((m, d) => Math.max(m, d.mins), 0);
+  return { mins: longest || RUN_START, done, gate: null };
+}
+function getRun() { if (!state.run || typeof state.run.mins !== 'number') state.run = seedRun(); if (!Array.isArray(state.run.done)) state.run.done = []; return state.run; }
+function runLongest30() { const cut = Date.now() - 30 * 86400000; return getRun().done.reduce((m, d) => (_dateMs(d.date) >= cut && d.mins > m) ? d.mins : m, 0); }
+// Minutes of running for a build / long session today.
+function runPrescription() {
+  const r = getRun(), ph = state.phase?.phase ?? 0;
+  // Back from 4+ weeks off: the banner says running restarts — show that before the check-in too.
+  const lay = layoffTier(effectiveLayoffGap());
+  if (lay && lay.level >= 2) return RUN_START;
+  return Math.max(RUN_START, Math.min(r.mins, RUN_PHASE_CAP[ph] || r.mins));
+}
+function runMinutesFor(key) { const P = runPrescription(); return RUN_KIND[key] === 'easy' ? Math.max(3, Math.round(P * 2 / 3)) : P; }
+function _fmtSecs(sec) { const m = Math.floor(sec / 60), r = sec % 60; return r === 0 ? `${m} min` : (m === 0 ? `${r} sec` : `${m}:${String(r).padStart(2, '0')}`); }
+// A run block written from today's minutes (same keys, kinds and stripes as the template block).
+function runBlock(b) {
+  const kind = RUN_KIND[b.key]; if (!kind) return b;
+  const mins = runMinutesFor(b.key), ph = state.phase?.phase ?? 0;
+  if (b.key === 'rw3' && mins >= 9) {               // the form session keeps its 3 / 2 rhythm; only the rounds change
+    const rounds = Math.max(3, Math.round(mins / 3));
+    return { ...b, label: `Run-walk • ${rounds * 5} min`, title: '3 min run / 2 min walk', detail: `${rounds} rounds • ${rounds * 3} min running • Form check`, runMins: rounds * 3 };
+  }
+  if (ph <= 2 || mins < RUN_GATE) {                 // run-walk: 5 rounds; the run part grows, the walk part shrinks to a 1 min floor
+    const run = mins * 12, walk = run <= 240 ? 300 - run : 60, total = Math.round(5 * (run + walk) / 60);
+    return { ...b, label: `Run-walk • ${total} min`, title: `${_fmtSecs(run)} run / ${_fmtSecs(walk)} walk`, detail: `5 rounds • ${mins} min running • Stop if shin pain`, runMins: mins };
+  }
+  if (kind === 'long') return { ...b, label: `Long run • ${mins} min`, title: 'Easy, continuous', detail: 'Grows at most 10% over your longest run in 30 days', runMins: mins };
+  return { ...b, label: `Easy run • ${mins} min`, title: 'Continuous easy', detail: 'Talk-test • HR priority', runMins: mins };
+}
+// The same block for the phase page's sample week, where no single number is true for the whole phase.
+function runBlockSample(b) {
+  const kind = RUN_KIND[b.key]; if (!kind) return b;
+  if (kind === 'build') return { ...b, label: 'Run-walk', title: 'From 1 min runs to 5 min runs × 5 rounds' };
+  if (kind === 'long') return { ...b, label: 'Long run', title: 'Your longest run, plus at most 10%' };
+  return { ...b, label: b.key === 'rw3' ? 'Run-walk' : 'Easy run', title: b.key === 'rw3' ? '3 min run / 2 min walk, about two-thirds of the long run' : 'About two-thirds of your long run' };
+}
+function runBlockOf(dayPlan) { return ((dayPlan && dayPlan.blocks) || []).find(b => RUN_KIND[b.key] && typeof b.runMins === 'number') || null; }
+// Snapshot / restore so a same-day re-edit starts from where the day began (mirrors the pointer's _pre).
+function runSnapshot() { const r = getRun(); return { mins: r.mins, held: !!(r.gate && r.gate.held) }; }
+function runRestore(snap, date) {
+  if (!snap) return; const r = getRun();
+  r.mins = snap.mins; r.done = r.done.filter(d => d.date !== date);
+  if (r.gate) r.gate.held = !!snap.held;
+}
+// Book today's run: "Done" records its minutes; a Progress on a build / long day grows the next one.
+function runRecord(dayPlan, goalMet, isProgress, date, phaseIdx) {
+  const b = runBlockOf(dayPlan); if (!b) return;
+  const r = getRun();
+  if (String(goalMet).toLowerCase() === 'done') {
+    const cut = Date.now() - 45 * 86400000;
+    r.done = r.done.filter(d => d.date !== date && _dateMs(d.date) >= cut);
+    r.done.push({ date, mins: b.runMins });
+  }
+  if (isProgress && RUN_KIND[b.key] !== 'easy') r.mins = Math.min(RUN_PHASE_CAP[phaseIdx] || Infinity, runGrow(r.mins));
+}
+function runResetToStart() { const r = getRun(); r.mins = RUN_START; r.gate = null; }
+
+// ---- The Phase 2 → 3 gate: the exit criteria the phase page has always listed, now actually asked ----
+// 1 is read from the run record; 2 and 3 are the user's own yes/no (the app measures neither).
+function runGate() {
+  const r = getRun(), g = r.gate || {};
+  const best = r.done.reduce((m, d) => Math.max(m, d.mins), 0);
+  return { ran: best >= RUN_GATE, best, shin: g.shin === true, dist: g.dist === true, passed: !!g.passedOn, held: !!g.held };
+}
+function runGateOpen() { return !!(state.run && state.run.gate && state.run.gate.passedOn); }
+// Should Today ask? Only in Phase 2, not yet passed, and once it is close: the final week, held at the
+// boundary, or the running standard already met.
+function runGateDue() {
+  const p = state.phase; if (!p || p.phase !== 2 || runGateOpen()) return false;
+  const g = runGate();
+  return g.held || g.ran || (p.week >= PHASES[2].totalWeeks);
+}
+function runGateAnswer(key, val) {
+  const r = getRun(); r.gate = r.gate || {}; r.gate[key] = !!val;
+  const passed = runGateTryPass();
+  saveLocal();
+  return passed;
+}
+function runGateTryPass() {
+  const r = getRun(), g = r.gate || (r.gate = {}), st = runGate();
+  if (g.passedOn) return true;
+  if (!(st.ran && st.shin && st.dist)) return false;
+  g.passedOn = isoToday();
+  logEvent('progress', 'Run Introduction exit checks met — Build is open');
+  // Already finished the last week and was being held at the boundary → cross now, not after another week.
+  if (g.held && state.phase && state.phase.phase === 2) {
+    state.phase = { phase: 3, week: 1, dayInWeek: 1, earned: 0, sessionsCleared: state.phase.sessionsCleared ?? 0, lastDecision: state.phase.lastDecision ?? null };
+    g.held = false;
+    logEvent('progress', `Advanced → Phase 3 · Wk 1 · Session 1`);
+  }
+  return true;
+}
+
+// Exit criteria as shown: the protein line becomes the user's own number (1.6 g per kg of the weight they gave).
+function proteinTarget() { const kg = state.profile && state.profile.weightKg; return (kg > 0) ? Math.round(1.6 * kg / 5) * 5 : null; }
+function phaseExitList(p) {
+  const g = proteinTarget();
+  return (p.exit || []).map(x => (/^Protein about 1\.6 g per kg/.test(x) && g) ? `About ${g} g protein a day (1.6 g per kg), consistent` : x);
+}
 
 const EXERCISES = [
   { key:'sl_stance', name:'Single-Leg Stance', rx:'3 × 45 sec each', cat:'Neuromuscular',
@@ -337,8 +490,8 @@ function layoffTier(gap) {
   const g = (gap == null) ? daysSinceLastCheck() : gap;
   if (g < 15) return null;
   if (g < 29) return { gap: g, level: 1, pct: 85, title: 'Welcome back', msg: `${g} days off. Ease in: ~15% lighter today, rebuild over a week. Hold running at your last tolerated run-walk, not your best.` };
-  if (g < 57) return { gap: g, level: 2, pct: 70, title: 'Easing back in', msg: `${g} days off (~1-2 months). Start ~30% lighter, higher reps, +10%/week. Running throttles back to early run-walk intervals — tendons de-adapt faster than your heart and muscle.` };
-  return { gap: g, level: 3, pct: 60, title: 'Restart, smartly', msg: `${g}+ days off. Start ~40% lighter and rebuild running from the run-walk start, regardless of your old level. Muscle memory means it comes back much faster the second time.` };
+  if (g < 57) return { gap: g, level: 2, pct: 70, title: 'Easing back in', msg: `${g} days off (~1-2 months). Start ~30% lighter, higher reps. Running goes back to the run-walk start and regrows at most 10% a run — tendons de-adapt faster than your heart and muscle.` };
+  return { gap: g, level: 3, pct: 60, title: 'Restart, smartly', msg: `${g}+ days off. Start ~40% lighter and rebuild running from the run-walk start, regardless of your old level.` };
 }
 // Graded STAGE regression on return from a layoff — sets the program pointer to an EARLIER phase by how long
 // you were away, then you re-progress (fast, per muscle memory). Returns the floor phase index, or null for none.
@@ -414,6 +567,8 @@ function standingCall() {
   const parts = (typeof FOOT_CONDITION_NAMES !== 'undefined' && inj.kind && FOOT_CONDITION_NAMES[inj.kind])
     || (inj.parts || []).join(', ') || 'injury';
   const ext = inj.extended ? ' · extended' : '';
+  // Chest pain, dizziness, fainting, unusual breathlessness: not an injury to ease back from (v2.5.0).
+  if (inj.kind === 'medical') return { cls: 'strength', label: 'Medical check first', title: 'See a doctor before training', action: 'Chest pain, dizziness, fainting or unusual breathlessness need a medical all-clear before your next session.' };
   // Keep it tight — the "day N of M" label already conveys the protect window, so don't repeat the end date.
   if (injuryInRice()) return { cls: 'strength', label: `Recovering · ${parts} · day ${dayNum} of ${days}${ext}`, title: 'Rest and protect', action: `Keep moving everything that doesn't hurt — gentle, pain-free motion heals faster than total rest.` };
   return { cls: 'milestone', label: `Recovering · ${parts} · easing back${ext}`, title: 'Ease back in', action: `Ease back in by feel — keep any pain at or under ~3–5/10 and gone by next morning. Re-check by ${fmtDate(injuryEnd(inj))}.` };
@@ -433,6 +588,7 @@ function returnRampActive() {
 // The single source of truth for "should today's prescription be lighter, and why" — injury > layoff-ramp > deload.
 function loadReduction() {
   if (injuryActive()) {
+    if (state.injury && state.injury.kind === 'medical') return { reason: 'injury', pct: 0, note: 'On hold — no training until a doctor has cleared you' };
     if (injuryInRice()) return { reason: 'injury', pct: 0, note: 'Protect — offload the painful movement; keep pain-free movement going (PEACE & LOVE)' };
     // Foot-pf/foot-meta rehab carries its own ease-back copy (spec §5.5 pain rule); every other kind (incl.
     // every non-foot injury) keeps today's exact note (footRehabKind/foot.js may not be loaded yet — guarded).

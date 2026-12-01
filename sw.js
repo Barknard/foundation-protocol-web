@@ -45,8 +45,8 @@
        from the shell files' contents. `node tools/_shellcheck.js` (no flag) is the gate: it
        fails when the stamp is stale, a SHELL file is missing, or the page uses a file SHELL
        does not list. The Pages deploy runs it and refuses to publish a stale shell. */
-const CACHE = 'thp-shell-v2.4.1';
-const SHELL_SUM = 'f437acb04929a1c4';   // stamped by tools/_shellcheck.js --stamp: changes this file's bytes (web update) and names the bundled shell (APK live update)
+const CACHE = 'thp-shell-v2.5.0';
+const SHELL_SUM = '53e5ee91a20a896e';   // stamped by tools/_shellcheck.js --stamp: changes this file's bytes (web update) and names the bundled shell (APK live update)
 const SHELL = [
   './', './index.html', './manifest.json',
   './logo.webp', './icon-192.png',

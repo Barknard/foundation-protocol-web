@@ -4,7 +4,8 @@
 // ============================================================
 const state = {
   profile: null,
-  phase: null,     // { phase, week, dayInWeek, sessionsCleared, lastDecision }
+  phase: null,     // { phase, week, dayInWeek, earned, sessionsCleared, lastDecision } — dayInWeek rotates on Progress AND
+                    // Repeat; earned (sessions banked this week) rises only on Progress (program.js "EARNED SESSIONS")
   checks: [],      // [{ ts, date, goalMet, feel, hurt, decision, phase, week, dayInWeek, footZone }] — footZone: string|null,
                     // set when a check-in's hurt drill-down picked a foot zone (foot-pain-rehab plan, 2026-08-17)
   activeUser: null, // slug of the active persona
@@ -18,6 +19,8 @@ const state = {
   returnRamp: null,       // post-injury return-to-load ramp state (set by engine.js)
   rehabTail: null,        // { kind, until } | null — relapse-prevention window after a gated foot-pf/foot-meta
                            // clear (set by engine.js applyCheck; pruned silently by program.js pruneInjury())
+  run: null,              // { mins, done:[{date, mins}], gate:{shin, dist, passedOn, held}|null } — run minutes + the Phase 2 gate
+                           // (program.js "RUN MINUTES"; null until first use, then seeded from history by getRun())
   targetReachedAt: null,  // ts the user first reached their target (set by engine.js)
   celebrationSeen: false, // has the target-reached celebration been shown (set by ui.js)
   layoffDismissedOn: null, // "I didn't take time off": local date the user asserted they were active (caps gap math in effectiveLayoffGap)

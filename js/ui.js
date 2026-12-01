@@ -21,6 +21,7 @@ function navigate(screen, params) {
   // Leaving an unsubmitted check-in (not heading to its result) → drop the draft so it never leaks
   // into the next "Daily check-in" / "Pain re-check" entry. (Submit already deletes _chk before navigating.)
   if (prev === 'check' && screen !== 'result') { delete state._chk; state._focusFeel = null; state._focusAfter = null; }
+  if (prev === 'health' && screen !== 'health') delete state._health;   // an unsaved health-check draft never leaks into the next visit
   if (TAB_SCREENS.includes(screen)) {
     backStack.length = 0;   // tabs are top-level — Back shouldn't cycle through them
   } else if (prev && prev !== screen && prev !== 'loading') {
@@ -32,6 +33,7 @@ function navigate(screen, params) {
 }
 function goBack(fallback) {
   const leaving = state.ui.screen;
+  if (leaving === 'health') delete state._health;   // an unsaved health-check draft never leaks into the next visit
   if (backStack.length > 0) { const prev = backStack.pop();
     if (leaving === 'check' && prev.screen !== 'result') { delete state._chk; state._focusFeel = null; state._focusAfter = null; }
     state.ui.screen = prev.screen; state.ui.params = prev.params; render(); window.scrollTo(0,0); }
@@ -49,7 +51,7 @@ function journeyHeader() {
       <span class="hd-phase">Phase ${phaseIdx + 1}/${PHASES.length} · ${escHtml(pd.name)} · Wk ${wk} · Day ${dayInWeek}/${pd.week.length}</span>
     </button>`;
 }
-const SCREEN_TITLES = { settings: 'Settings', log: 'Activity log' };
+const SCREEN_TITLES = { settings: 'Settings', log: 'Activity log', health: 'Health check' };
 // The stone emblem (logo with the "HARD PART" text cropped off) — a constant home/login button on every tab.
 function brandHome() {
   return `<button class="hd-home" data-go-login aria-label="The Hard Part — back to the login screen"><img class="hd-emblem" src="logo.webp" alt=""></button>`;
@@ -65,7 +67,7 @@ function appHeader(screen) {
     inner = `${brandHome()}<button class="hd-back" data-go="today" aria-label="Back to Today">${svgUse('ic-back', 22)}</button><span class="hd-title">${t}</span><button class="hd-gear icon" data-go="settings" aria-label="Settings">${svgUse('ic-settings', 22)}</button>`;
   } else {
     let title = SCREEN_TITLES[screen] || '';
-    if (screen === 'check') title = injuryActive() ? 'Pain re-check' : 'Daily check-in';
+    if (screen === 'check') title = (injuryActive() && !(state.injury && state.injury.kind === 'medical')) ? 'Pain re-check' : 'Daily check-in';
     if (screen === 'exerciseDetail') { const ex = EXERCISES.find(e => e.key === state.ui.params?.key); title = ex ? ex.name : 'Exercise'; }
     if (screen === 'phaseDetail') { const p = PHASES[state.ui.params?.index]; title = p ? p.name : 'Phase'; }
     // On Settings, the gear shows gold (active) AND acts as a toggle: clicking it again
@@ -103,6 +105,7 @@ function render() {
     case 'exerciseDetail': body = renderExerciseDetail(state.ui.params.key); break;
     case 'settings':       body = renderSettings(); break;
     case 'log':            body = renderLog(); break;
+    case 'health':         body = renderHealth(); break;
     default:               body = renderLoading();
   }
   const header = appHeader(screen), footer = appFooter(screen);

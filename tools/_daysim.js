@@ -174,10 +174,18 @@ function checkInvariants(scenario, prevSnap) {
   }
 }
 
+// The Phase 2 → 3 gate (v2.5.0) needs two yes/no answers from the user. These timelines model a user who
+// answers "yes" as soon as the app asks, so long runs still travel the whole program; the gate itself
+// (held without answers, no run jump across it) is pinned in tools/_daysim-fixes.js S19/S20.
+function answerRunGate() {
+  if (typeof sandbox.runGateDue !== 'function' || !call('runGateDue')()) return;
+  call('runGateAnswer')('shin', true); call('runGateAnswer')('dist', true);
+}
 // Run one daily check via the real engine.
 function doCheck(scenario, goalMet, feel, hurt, parts, redFlag) {
   const prev = { sessionsCleared: S().phase.sessionsCleared };
   call('applyCheck')(goalMet, feel, !!hurt, parts || [], !!redFlag);
+  answerRunGate();
   checkInvariants(scenario, prev);
 }
 // Same, but forwards the 6th `foot` param (pinned contract: foot = null | {zone, neural, gate}) —
@@ -186,6 +194,7 @@ function doCheck(scenario, goalMet, feel, hurt, parts, redFlag) {
 function doCheckFoot(scenario, goalMet, feel, hurt, parts, redFlag, foot) {
   const prev = { sessionsCleared: S().phase.sessionsCleared };
   call('applyCheck')(goalMet, feel, !!hurt, parts || [], !!redFlag, foot || null);
+  answerRunGate();
   checkInvariants(scenario, prev);
 }
 

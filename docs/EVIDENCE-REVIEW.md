@@ -123,3 +123,19 @@ Foundation Protocol gets the big strategic calls right: session-level spike cont
   Poor sleep blunts your training and recovery (~7.6% performance drop after sleep loss — Craven 2022), and soreness flags tissue that's still repairing (Doma 2023). On rough days we make the session easier or swap it, so you keep showing up without digging a hole.
 - **P4 Target — strength + power + bone snacks + 10K build** — Get faster and more durable with quality sets and quick movements — not 100 grinding reps.  
   Beyond ~10 hard sets per muscle there's no added benefit and more injury risk, and training to failure adds nothing (Pelland 2025; ACSM 2026). We add fast, light 'power' reps and brief hops to protect function and bone, which decline fastest with age (NSCA 2019).
+
+## Corrections flagged 2026-11-30 (not yet a full re-verification)
+
+A spot-check of six citations in this document by an independent reviewer (abstracts and summaries, not full
+texts) found four that say less than this document claims. They are recorded here so nobody builds on the
+stronger wording; the app's own strings were corrected in v2.5.0. A proper pass, like the one
+`docs/EVIDENCE-FOOT.md` had, is still owed.
+
+| Citation | This document says | What the reviewer found |
+|---|---|---|
+| BJSM 2025 running-spike cohort | "Johansen & Nielsen" | First author is Frandsen (Frandsen, …, Nielsen). It measured distance; the app uses minutes as a proxy. |
+| Cumming 2024 | retraining comes back much faster | Myonuclei were retained, but retraining was "not clearly superior". The app no longer says it comes back faster. |
+| Lauersen 2018 | strength halves injuries, "the most evidence-backed thing" | Six trials in people aged 12–40. Not evidence about 40+ runners. |
+| Bohm 2015 | a MINIMUM of 12 weeks for tendon adaptation | The 12-week advantage was not significant; ages 18–50. |
+| Saw 2016 | autoregulation beats fixed percentages | It reviews multi-item wellbeing questionnaires in athletes; it does not test that claim. |
+| Kubo 2010 | tendon stiffness de-adapts by about 2 months | Supported — but 8 men doing isometric training. |

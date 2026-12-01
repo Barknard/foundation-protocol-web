@@ -77,7 +77,7 @@ function resetPersona(phase) {
   state.phase = { phase, week: 1, dayInWeek: 1, sessionsCleared: 0, lastDecision: null };
   state.checks = []; state.session = null; state.injury = null; state.log = []; state.lifts = {};
   state.returnRamp = null; state.targetReachedAt = null; state.celebrationSeen = false;
-  state.layoffDismissedOn = null;
+  state.layoffDismissedOn = null; state.rehabTail = null; state.run = null;
 }
 const ptr = () => `P${state.phase.phase} W${state.phase.week} D${state.phase.dayInWeek}`;
 const results = [];
@@ -310,6 +310,147 @@ scenario('S15 rehabTail survives backup export -> import round-trip', () => {
   const tailAfter = state.rehabTail;
   const roundTripOk = ok && !!tailBefore && !!tailAfter && tailAfter.kind === tailBefore.kind && tailAfter.until === tailBefore.until;
   return { pass: !!roundTripOk, detail: `applyOk=${ok} before=${JSON.stringify(tailBefore)} after=${JSON.stringify(tailAfter)}` };
+});
+
+
+// ============================================================
+// v2.5.0 — the four rule changes from the 2026-11-30 review (docs/CRITIQUE-2026-11-30.md A1-A3, C1)
+// ============================================================
+
+// ---------- S16: Repeat moves the day and earns nothing (was: the same session again tomorrow) ----------
+scenario('S16 Repeat moves the day, earns nothing', () => {
+  resetPersona(1);   // Phase 1, Monday: ptFull + strA (strength)
+  const t = at('2026-01-05T08:00:00');
+  setNow(t); const first = applyCheck('done', 3, false, [], false);   // Done / OK → Repeat
+  const a = { ...state.phase }, strengthAgain = currentDayPlan().blocks.some((b) => b.kind === 'strength');
+  for (let d = 1; d < 7; d++) { setNow(t + d * DAY); applyCheck('done', 3, false, [], false); }
+  const b = { ...state.phase };
+  const ok = first.key === 'repeat' && a.dayInWeek === 2 && a.week === 1 && earnedOf(a) === 0 && a.sessionsCleared === 0 && !strengthAgain
+    && b.dayInWeek === 1 && b.week === 1 && earnedOf(b) === 0 && b.sessionsCleared === 0 && state.checks.length === 7;
+  return { pass: ok, detail: `after 1 Repeat: D${a.dayInWeek} W${a.week} earned=${earnedOf(a)} strengthTomorrow=${strengthAgain}; after 7: D${b.dayInWeek} W${b.week} earned=${earnedOf(b)} cleared=${b.sessionsCleared}` };
+});
+
+// ---------- S17: the week counts up on its 7th Progress, however many Repeats are mixed in ----------
+scenario('S17 week advances on the 7th earned session', () => {
+  resetPersona(1);
+  const t = at('2026-01-05T08:00:00'); let d = 0, wkAt6 = null;
+  for (let i = 0; i < 14; i++, d++) {
+    setNow(t + d * DAY); applyCheck('done', i % 2 === 0 ? 5 : 3, false, [], false);   // Progress, Repeat, Progress, Repeat …
+    if (state.phase.sessionsCleared === 6 && wkAt6 == null) wkAt6 = state.phase.week;
+  }
+  const ok = wkAt6 === 1 && state.phase.week === 2 && earnedOf(state.phase) === 0 && state.phase.sessionsCleared === 7;
+  return { pass: ok, detail: `week at 6 earned=${wkAt6}; after 7 Progress + 7 Repeat: W${state.phase.week} earned=${earnedOf(state.phase)} cleared=${state.phase.sessionsCleared} (${ptr()})` };
+});
+
+// ---------- S18: re-editing today across Repeat / Progress / Rest never moves anything twice ----------
+scenario('S18 same-day re-edit across call types', () => {
+  resetPersona(1);
+  setNow(at('2026-01-05T08:00:00'));
+  const snap = () => `D${state.phase.dayInWeek}/e${earnedOf(state.phase)}/c${state.phase.sessionsCleared}/squat${getLift('goblet_sq').reps}`;
+  applyCheck('done', 3, false, [], false); const r1 = snap();     // Repeat
+  applyCheck('done', 5, false, [], false); const p = snap();      // → Progress
+  applyCheck('done', 5, false, [], false); const p2 = snap();     // Progress again (no double move)
+  applyCheck('done', 1, false, [], false); const rest = snap();   // → Rest (everything back)
+  applyCheck('done', 3, false, [], false); const r2 = snap();     // → Repeat
+  const ok = r1 === 'D2/e0/c0/squat8' && p === 'D2/e1/c1/squat9' && p2 === p && rest === 'D1/e0/c0/squat8' && r2 === r1 && state.checks.length === 1;
+  return { pass: ok, detail: `repeat=${r1} progress=${p} again=${p2} rest=${rest} repeat=${r2} rows=${state.checks.length}` };
+});
+
+// ---------- S19: run minutes grow at most 10% (or 1 minute) a session, and Phase 2 is held at its gate ----------
+let s19State = null;
+scenario('S19 run minutes capped; Phase 2 held at the gate', () => {
+  resetPersona(2);
+  const t = at('2026-01-05T08:00:00'); const seq = [];
+  for (let d = 0; d < 100; d++) {
+    setNow(t + d * DAY);
+    const rb = runBlockOf(currentDayPlan()); if (rb) seq.push(rb.runMins);
+    applyCheck('done', 5, false, [], false);
+  }
+  let worst = 0; for (let i = 1; i < seq.length; i++) { const lim = runGrow(seq[i - 1]); if (seq[i] > lim) worst = Math.max(worst, seq[i] - lim); }
+  const g = runGate();
+  const ok = seq[0] === RUN_START && worst === 0 && Math.max(...seq) === RUN_GATE && state.phase.phase === 2 && g.held && g.ran && !g.passed;
+  s19State = JSON.stringify({ phase: state.phase, run: state.run, checks: state.checks, lifts: state.lifts });
+  return { pass: ok, detail: `runs: ${seq.slice(0, 22).join(',')}… max=${Math.max(...seq)} overCap=${worst} · after 100 all-good days: ${ptr()} held=${g.held} ran=${g.ran} passed=${g.passed}` };
+});
+
+// ---------- S20: answering the gate opens Build with no jump in running ----------
+scenario('S20 gate answered → Build, no run jump', () => {
+  if (!s19State) return { pass: false, detail: 'S19 did not run' };
+  const st = JSON.parse(s19State); resetPersona(2); state.phase = st.phase; state.run = st.run; state.checks = st.checks; state.lifts = st.lifts;
+  setNow(at('2026-01-05T08:00:00') + 100 * DAY);
+  const one = runGateAnswer('shin', true), stillP2 = state.phase.phase === 2;
+  const two = runGateAnswer('dist', true);
+  const crossed = state.phase.phase === 3 && state.phase.week === 1 && state.phase.dayInWeek === 1;
+  let longest = RUN_GATE, worst = 0; const seen = [];
+  for (let d = 100; d < 100 + 70; d++) {
+    setNow(at('2026-01-05T08:00:00') + d * DAY);
+    const rb = runBlockOf(currentDayPlan());
+    if (rb) { seen.push(rb.runMins); if (rb.runMins > runGrow(longest)) worst = Math.max(worst, rb.runMins - runGrow(longest)); }
+    applyCheck('done', 5, false, [], false);
+    if (rb) longest = Math.max(longest, rb.runMins);
+  }
+  const ok = !one && stillP2 && two && crossed && worst === 0 && seen[0] <= RUN_GATE && Math.max(...seen) === RUN_PHASE_CAP[3];
+  return { pass: ok, detail: `one answer passes=${one} · both=${two} crossed=${crossed} · Build runs: ${seen.slice(0, 12).join(',')}… max=${Math.max(...seen)} overCap=${worst}` };
+});
+
+// ---------- S21: chest pain / dizziness is a medical stop, not the sore-knee flow ----------
+scenario('S21 chest or dizziness routes to a medical stop', () => {
+  resetPersona(1);
+  setNow(at('2026-01-05T08:00:00'));
+  const chest = applyCheck('partial', 2, true, ['chest'], false);
+  const k1 = state.injury && state.injury.kind, sc = standingCall(), note = (loadReduction() || {}).note || '', ptr1 = ptr();
+  resetPersona(1); setNow(at('2026-01-05T08:00:00'));
+  const dizzy = applyCheck('partial', 2, true, [], false, null, ['dizzy']);
+  const k2 = state.injury && state.injury.kind;
+  resetPersona(1); setNow(at('2026-01-05T08:00:00'));
+  const knee = applyCheck('partial', 2, true, ['left knee'], false);
+  const k3 = state.injury && state.injury.kind;
+  const ok = chest.title === 'Stop and get checked' && k1 === 'medical' && sc && sc.title === 'See a doctor before training' && /doctor/.test(note) && ptr1 === 'P1 W1 D1'
+    && dizzy.title === 'Stop and get checked' && k2 === 'medical' && knee.title === 'Rest and protect' && k3 === 'acute';
+  return { pass: ok, detail: `chest → "${chest.title}" kind=${k1} standing="${sc && sc.title}" · dizzy → "${dizzy.title}" kind=${k2} · knee → "${knee.title}" kind=${k3}` };
+});
+
+// ---------- S22: a persona saved before v2.5.0 keeps its place: earned from the old pointer, runs from history ----------
+scenario('S22 pre-2.5.0 state migrates without a cut or a jump', () => {
+  resetPersona(3);
+  setNow(at('2026-01-05T08:00:00'));
+  state.phase = { phase: 3, week: 4, dayInWeek: 5, sessionsCleared: 200, lastDecision: null };   // no `earned`
+  state.checks = [
+    { ts: at('2026-01-03T08:00:00'), date: '2026-01-03', goalMet: 'done', feel: 4, hurt: false, parts: [], decision: 'progress', phase: 3, week: 4, dayInWeek: 6 },   // Sat long run, old template: 45
+    { ts: at('2026-01-04T08:00:00'), date: '2026-01-04', goalMet: 'done', feel: 4, hurt: false, parts: [], decision: 'progress', phase: 3, week: 4, dayInWeek: 4 },   // Thu rw3
+  ];
+  state.run = null;
+  const e = earnedOf(state.phase), mins = getRun().mins;
+  state.phase.dayInWeek = 6; const long = runBlockOf(currentDayPlan());
+  state.phase.dayInWeek = 2; const easy = runBlockOf(currentDayPlan());
+  const ok = e === 4 && mins === 45 && long.runMins === 45 && easy.runMins === 30;
+  return { pass: ok, detail: `earned=${e} run.mins=${mins} long="${long.label}" easy="${easy.label}"` };
+});
+
+// ---------- S23: back from 4+ weeks off, running restarts at the run-walk start ----------
+scenario('S23 a long layoff sends running back to the start', () => {
+  resetPersona(3);
+  setNow(at('2026-01-05T08:00:00')); applyCheck('done', 3, false, [], false);
+  state.run = { mins: 40, done: [], gate: { shin: true, dist: true, passedOn: '2025-12-01' } };
+  setNow(at('2026-01-05T08:00:00') + 40 * DAY);
+  const shown = runPrescription();
+  applyCheck('done', 5, false, [], false);
+  const ok = shown === RUN_START && state.run.mins === RUN_START;
+  return { pass: ok, detail: `shown before the return check-in=${shown} stored after=${state.run.mins}` };
+});
+
+// ---------- S24: the new fields survive save → load and backup → import ----------
+scenario('S24 run record + earned survive save/load and backup/import', () => {
+  resetPersona(2);
+  setNow(at('2026-01-05T08:00:00'));
+  for (let d = 0; d < 9; d++) { setNow(at('2026-01-05T08:00:00') + d * DAY); applyCheck('done', d % 3 === 0 ? 3 : 5, false, [], false); }
+  const want = JSON.stringify({ p: state.phase, r: state.run });
+  saveLocal(); loadUserState('sim'); const afterLoad = JSON.stringify({ p: state.phase, r: state.run });
+  const backup = JSON.parse(JSON.stringify(fullBackup())); resetPersona(0); const ok2 = applyBackup(backup);
+  const afterImport = JSON.stringify({ p: state.phase, r: state.run });
+  const old = JSON.parse(JSON.stringify(backup)); delete old.run; resetPersona(0); const ok3 = applyBackup(old);   // a pre-2.5.0 backup has no run
+  const ok = afterLoad === want && ok2 && afterImport === want && ok3 && state.run === null && getRun().mins >= RUN_START;
+  return { pass: ok, detail: `load=${afterLoad === want} import=${afterImport === want} oldBackupImports=${ok3} (${want.slice(0, 90)}…)` };
 });
 
 // ---------- report ----------

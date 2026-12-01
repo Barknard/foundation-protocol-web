@@ -103,14 +103,27 @@ Load follows **readiness, not the calendar.** You earn the next session by doing
 
 `decide(goalMet, feel, hurt)` — pure, first match wins:
 ```
+chest / dizzy / faint / breathless → MEDICAL STOP ("Stop and get checked" — never the injury flow)
 hurt            → Rest   (injury path; red flag → clinician)
-feel ≤ 1        → Rest
-feel = 2        → Modify (same movement, easier)
-done & feel ≥4  → Progress  ← the ONLY outcome that advances the pointer
-done & feel = 3 → Repeat
+feel ≤ 1        → Rest      (day holds)
+feel = 2        → Modify    (same movement, easier; day holds)
+done & feel ≥4  → Progress  ← the ONLY outcome that EARNS a session (and steps lifts / run minutes)
+done & feel = 3 → Repeat    ← moves to the NEXT DAY of the week, earns nothing (v2.5.0)
 partial/missed  → Repeat
 ```
-`applyCheck(goalMet, feel, hurt, parts, redFlag)` wraps `decide` and applies **modifiers**,
+**The pointer has two parts (v2.5.0 — `program.js` "EARNED SESSIONS vs. THE DAY OF THE WEEK"):**
+`dayInWeek` is the weekly rotation and moves on Progress AND Repeat (so a strength day is never repeated
+back to back); `earned` counts sessions banked this week and rises only on Progress. The week — and with
+it the phase, the deload cadence — advances when `earned` reaches the week's length. Identical to the old
+behaviour for an all-Progress run. A pointer saved before v2.5.0 has no `earned`: `earnedOf()` reads it
+as `dayInWeek - 1`.
+**Run minutes (v2.5.0 — `program.js` "RUN MINUTES"):** running is one number, `state.run.mins`; every run
+block is written from it by `runBlock()`. It starts at 5, grows by `runGrow()` (+10%, or +1 min below 10)
+on a Progress on a build/long run day, holds on Repeat, is capped per phase, and goes back to 5 after a
+layoff of 4+ weeks. `state.run.done` is the dated record of runs checked Done. **Phase 2 → 3 is gated**
+(`runGate()`): a recorded 25-minute run plus two yes/no answers on Today; without them the pointer holds in
+the final week of Phase 2.
+`applyCheck(goalMet, feel, hurt, parts, redFlag, foot, symptoms)` wraps `decide` and applies **modifiers**,
 mutates `state`, and returns the outcome:
 - **Injury** (`hurt`): sets `state.injury` (PEACE & LOVE windows — `riceUntil` ~3d,
   `easeUntil` ~10d); `redFlag` → `INJURY_FLAG` (clinician), else `INJURY_REST`. Re-check
@@ -119,14 +132,21 @@ mutates `state`, and returns the outcome:
 - **Layoff ease-in** (line ~99): if `progress` but `layoffTier()` (gap ≥15d) or still in
   the injury-protect window → downgraded to `repeat` (no load jump on the first day back).
 - **Day-gate** (the "date toll-gate"): **one check per local calendar day.** Same-day
-  re-check **replaces** the row (no dup); advancing happens **at most once/day**; a same-day
-  downgrade away from Progress **rolls the pointer back** via `entry._pre`. `isoToday()` is
+  re-check **replaces** the row (no dup). A re-edit first RESTORES what today's earlier answer moved
+  (`entry._pre` pointer, `_liftPre` lifts, `_runPre` run minutes) and then applies the new answer from that
+  clean state — one path, so nothing can move twice and a downgrade always rolls back. `isoToday()` is
   the day boundary; `msUntilTomorrow()`/`fmtCountdown()` drive the "next session opens in
   Xh Ym" lock on Today.
 - **Deload** (`deloadActive`): a lighter week every ~5 weeks (`isDeloadWeek`, phase ≥1) or
   on an under-recovery trend (`underRecoveryTrend`: ≥3 of last 7 are feel≤2/modify/rest —
   deliberately does NOT count plain `repeat`, else steady feel-3 training trips a false deload).
-- **`advancePointer()`**: dayInWeek → week → phase. Only `progress` calls it.
+- **`advancePointer()`** (Progress): earn a session + next day; week → phase when the week is fully earned.
+  **`rotateDay()`** (Repeat): next day only. Modify and Rest hold the day.
+- **Medical stop**: a `symptoms` list from the check-in's symptom card, or a tap on the body map's chest,
+  gives `MEDICAL_STOP` and `injury.kind === 'medical'` ("See a doctor before training" on Today).
+- **Health check**: `state.profile.health = { flags, at, clearedAt }` — onboarding step 3 and Settings →
+  Health check; a flagged answer with no all-clear shows "Medical all-clear first" on Today. It advises, it
+  does not block.
 
 **Gotcha for simulations:** `daysSinceLastCheck()` = `Date.now() − lastCheckDate`. If you
 override `isoToday()` to fake days but leave `Date.now()` real, you get a bogus huge
@@ -139,14 +159,14 @@ real usage is consistent.
 **2 Run Introduction** (13–24) → **3 Build** (25–40) → **4 Target** (41+). Each phase has a
 plain-language **formula + research references** surfaced on the **Phase tab**
 (`PHASE_WHY` in `screens.js`). **Capstone TEST:** a 10K + 100 pushups + a 2-minute plank + 100 squats in one
-session. The pointer walks the phases; only Progress carries it forward, so the program is
+session. The pointer walks the phases; only Progress earns the way forward, so the program is
 exactly as long as the body needs (a clean all-good run reaches the capstone in ~280
 sessions / ~250–460 calendar days once deloads are counted).
 
 ## 7. Research basis (cited in `docs/EVIDENCE-REVIEW.md`)
 Autoregulation > fixed % (Saw/Main/Gastin BJSM 2016); strength halves injuries (Lauersen
-BJSM 2018); the **+10% session spike** is the real running-injury driver (Johansen/Nielsen
-BJSM 2025); slow tendon/bone adaptation paces early phases (Bohm/Arampatzis Sports Med
+BJSM 2018); the **+10% session spike** is the real running-injury driver (Frandsen, Nielsen et al.
+BJSM 2025 — first author corrected 2026-11-30); slow tendon/bone adaptation paces early phases (Bohm/Arampatzis Sports Med
 2015); **PEACE & LOVE** over RICE (BJSM 2019/2020); **RIR 2–3 / anti-failure** for 40+
 (ACSM/Pelland 2025); **VO₂max** drives longevity (Kokkinos JACC 2022); protein ~1.6 g/kg.
 
