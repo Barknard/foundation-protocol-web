@@ -52,7 +52,7 @@ function journeyHeader() {
 const SCREEN_TITLES = { settings: 'Settings', log: 'Activity log' };
 // The stone emblem (logo with the "HARD PART" text cropped off) — a constant home/login button on every tab.
 function brandHome() {
-  return `<button class="hd-home" data-go-login aria-label="The Hard Part — back to the login screen"><img class="hd-emblem" src="logo.png" alt=""></button>`;
+  return `<button class="hd-home" data-go-login aria-label="The Hard Part — back to the login screen"><img class="hd-emblem" src="logo.webp" alt=""></button>`;
 }
 function appHeader(screen) {
   if (screen === 'loading' || screen === 'capstone') return '';

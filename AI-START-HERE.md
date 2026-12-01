@@ -13,7 +13,8 @@ hosted on **GitHub Pages**. It runs the whole program as a **daily two-tap decis
 - Live (when hosting is up): `https://barknard.github.io/foundation-protocol-web/`
 - Repo: `Barknard/foundation-protocol-web`, branch **`main`**, served from repo root.
 - Owner: Eddie (GitHub `Barknard`). Built iteratively with Claude.
-- Logo/brand: stone-block "HARD PART" emblem (`logo.png` welcome, `icon.png` favicon/PWA).
+- Logo/brand: stone-block "HARD PART" emblem. The app loads `logo.webp` (38 KB; welcome + header emblem) and
+  `icon-192.png` (favicon). `logo.png` / `icon.png` stay in the repo only as the full-size sources (APK splash/icons).
   Default username placeholder is **"Sisyphus"** (the rock-rolling motif).
 
 ## 2. How to run & test (do this before trusting anything)
@@ -31,9 +32,15 @@ hosted on **GitHub Pages**. It runs the whole program as a **daily two-tap decis
   for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
   for (const k of await caches.keys()) await caches.delete(k);
   ```
-  In Chrome DevTools MCP use `navigate_page {type:'reload', ignoreCache:true}`. Bump
-  `CACHE` in `sw.js` (`fp-shell-vX.Y.Z`) on every meaningful change so deploys land clean.
-  The SW install now fetches the shell with `cache:'no-store'` so it can't re-cache stale.
+  In Chrome DevTools MCP use `navigate_page {type:'reload', ignoreCache:true}`.
+- **⚠️ THE SHELL IS SERVED FROM THE CACHE (v2.4.0) — A SHELL CHANGE THAT DOES NOT CHANGE `sw.js` NEVER
+  REACHES AN INSTALLED COPY.** Before every ship: bump `CACHE` (`thp-shell-vX.Y.Z`) with `APP_VERSION`, then
+  `node tools/_shellcheck.js --stamp` (rewrites `SHELL_SUM` in `sw.js` from the shell files). The gate
+  `node tools/_shellcheck.js` fails on a stale stamp, a missing SHELL file, or a page asset SHELL does not
+  list; the Pages deploy runs it and refuses to publish. A new file the page loads must be added to `SHELL`.
+  How an update lands: the browser re-fetches `sw.js` on launch → the new worker downloads the whole shell
+  (`cache:'no-store'`, all or nothing) → the open page reloads itself once (`js/init.js`), never during a
+  check-in. In the APK there is NO service worker (init.js removes it — the files ship inside the app).
 - **Two browsers used in testing:** Playwright MCP = **Eddie's real viewing window**
   (HARD RULE: never `browser_resize` it; it's his screen). Chrome DevTools MCP = the
   **mobile emulator** (390×844) — resize that one for phone checks.
@@ -75,7 +82,7 @@ js/
   ui.js           router: navigate(), render(), appHeader/appFooter (app shell), bindEvents()
   screens.js      every screen's render* + bind* (today/check/library/progress/phase/settings/log/result/onboarding)
   init.js         boot + service-worker registration
-sw.js             offline app shell; network-first no-store; cache key fp-shell-vX.Y.Z
+sw.js             offline app shell; CACHE-FIRST (no network on launch); cache key thp-shell-vX.Y.Z + SHELL_SUM stamp
 manifest.json     PWA manifest (name "The Hard Part")
 docs/             deeper docs (see §12)
 ```
@@ -220,6 +227,11 @@ Logic is validated by **in-browser harnesses** (run via the DevTools/Playwright 
   mixed / oscillating / injury patterns) → no errors, monotonic `sessionsCleared`, phase
   in-bounds, no dup-day rows; long good runs **reach the Target/capstone**.
 - Save/load + backup export/import round-trips.
+- **Shell gate (run before shipping):** `node tools/_shellcheck.js` — see the cache-first warning in the testing section.
+- **Figure output is pinned:** `node tools/_fig_regress.js dump` before and after any `figure.js` change must
+  be byte-identical unless a pose was meant to change. The animator (WHEN figures redraw) is separate from
+  the renderer (WHAT they draw): the loop only runs while a figure is on screen (see the header comment
+  above `_figSeen` in `js/figure.js`).
 - **Sim harnesses (run BOTH before shipping):** `node tools/_daysim.js` (23 scenarios,
   read the TOTAL line — it always exits 0) + `node tools/_daysim-fixes.js` (15 pinned
   scenarios, exits nonzero on failure). Foot-rehab scenarios include a non-foot
@@ -238,5 +250,5 @@ placeholder stubs — build until it works; parallelize independent work via age
 ## 13. Working agreements (carry these forward)
 - Push/commit only when Eddie asks (he does ask often — then commit + push to `main`).
 - Keep it **free** — no paid or third-party services (OAuth was removed).
-- Bump `sw.js` `CACHE` on meaningful changes; verify with a clean reload, not a warm one.
+- Bump `sw.js` `CACHE` + `APP_VERSION` and run `node tools/_shellcheck.js --stamp` on every shell change; verify with a clean reload, not a warm one.
 - Match the existing modular style; keep `index.html` a thin spine; zero build step.

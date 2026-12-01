@@ -15,7 +15,7 @@ TOP = 'hard-part'   # folder name inside the zip
 # Runtime files the installed app needs (must match the SW shell + index.html refs).
 FILES = [
     'index.html', 'manifest.json', 'sw.js', '.nojekyll',
-    'logo.png', 'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
+    'logo.webp', 'logo.png', 'icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png',
     'css/base.css', 'css/components.css', 'css/figures.css', 'css/screens.css',
     'js/sprite.js', 'js/config.js', 'js/state.js', 'js/program.js',
     'js/figure-poses.js', 'js/figure.js', 'js/engine.js', 'js/storage.js',

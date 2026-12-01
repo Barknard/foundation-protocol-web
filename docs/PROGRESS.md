@@ -1,9 +1,9 @@
 # The Hard Part — Progress Log
 
-**App name:** **The Hard Part** (logo: stone-block "HARD PART" emblem, `logo.png` / `icon.png`). Formerly "Foundation Protocol".
+**App name:** **The Hard Part** (logo: stone-block "HARD PART" emblem; the app loads `logo.webp`, `logo.png` / `icon.png` are the sources). Formerly "Foundation Protocol".
 **Live:** https://barknard.github.io/foundation-protocol-web/ · **Repo:** `Barknard/foundation-protocol-web` (GitHub Pages, branch `main`)
 **Source:** `~/the-hard-part`
-**Last updated:** 2026-06-19
+**Last updated:** 2026-11-30
 **New AI / engineer?** Read [`AI-START-HERE.md`](../AI-START-HERE.md) first — it's the one-screen download for this repo.
 
 A 40-week, research-grounded get-in-shape-without-injury program for ~40+, run as a daily two-tap autoregulated decision. Offline-capable, **local-first** PWA — data lives in `localStorage` per persona; the only backup is manual Export/Import JSON.
@@ -225,3 +225,49 @@ Eddie's ask: foot pain gets a "where on the foot" drill-down, research-backed ex
 - **Fresh-research verification pass (Eddie-mandated):** Rathleff/DiGiovanni protocols verified against primary PDFs; two corrections (no significant group difference at 1/6/12mo; DiGiovanni 2-year was a crossover convergence, not a maintained advantage); JOSPT 2023 CPG letter grades remain unreachable (403 ×3) — tiering used, literal grades not claimed.
 
 **Verification:** `_daysim.js` 23 scenarios / 0 failures + `_daysim-fixes.js` 15/15 (S10 now also covers the close-up figure branch); Lane E proved the new scenarios' teeth via 4 sabotage passes on scratch copies (each broke exactly its assertions). **Live e2e (2026-08-17, clean SW, 390×844):** cold boot on v2.3.0 → onboarding → hurt check-in → right-foot tap swaps to the 5-zone map (all targets ≥48px measured, live breadcrumb, back-ghost preserves answers) → ball → neural question → 4-chip safety screener → `foot-meta` with exact 3d/42d windows and `footZone` on the check row → result renders the forefoot protocol under its plain-language name → Today swaps in Forefoot Rehab (walk block correctly kept, lightened) with the foot-aware "why" → recovery gate FAIL branch (one criterion no → still injured, "keep going" copy) and PASS branch (cleared, 35-day tail armed, "Recovery gate passed") → non-foot regression (shoulder → `acute`, 3d/10d, no drill-down/screener/gate, bare clear) → all four tabs render, Library "Foot" category lists all three exercises, close-up figures route for exactly `pf_stretch`/`foot_intrinsic`, skeleton pose routes for `pf_heel_raise`. **Zero console errors across the entire run.** Noted behaviors: a new injury of any kind cancels an in-flight relapse tail (documented Lane-B judgment call); the onboarding Numbers step requires body weight while its copy says "leave any blank" (pre-existing, minor). Eyes-on residuals for a human pass: close-up cross-fade look, foot-map art, banner placement.
+
+## 2026-11-30 — Performance pass: launch, idle, figures, images (v2.4.0)
+Measured first in a hidden headless Chrome at phone size (390×844), then fixed; every number below is old → new,
+run back to back in the same browser. "4x" is Chrome's CPU slowdown, a stand-in for a mid-range phone (not a
+real device).
+
+| | v2.3.0 | v2.4.0 |
+|---|---|---|
+| Network per launch (web) | 26 files, 1,227 KB, every launch | 1 file, 5 KB (the `sw.js` update check) |
+| First visit (web) | 2,917 KB | 1,144 KB |
+| Launch on a stalled connection, shell cached | did not open in 30 s | opens in 0.3 s |
+| Idle screen (Progress), main thread busy | 6.2% · 32.6% at 4x | 0.1% · 0.4% at 4x |
+| Library, 5 figures moving, main thread busy | 13.1% · 64% at 4x | 7.9% · 48.6% at 4x |
+| Today, a block open, main thread busy | 9.7% · 54.3% at 4x | 6.7% · 27.3% at 4x |
+| Layouts per second on Library | 143 | 24 |
+| Figure redraws per second | 24 | 24 (unchanged on purpose) |
+| Shell images | 1,238 KB | 95 KB |
+
+- **Service worker is cache-first** (`sw.js`). Was network-first with the cache bypassed: the whole shell came
+  down the wire on every online launch, and a connection that connects but never answers left the app unopened
+  with everything it needed already cached. Now the launch path never touches the network. Install is all or
+  nothing; a new version downloads in the background and the open page reloads itself once (`js/init.js`),
+  never out from under a check-in, the call just made, onboarding or the capstone (then it waits until the app
+  is backgrounded, or the next launch). On resume an installed copy asks for a newer `sw.js` at most hourly.
+- **Shell gate** (`tools/_shellcheck.js`, run by the Pages deploy). Cache-first makes "changed a file, did not
+  change `sw.js`" a stuck-forever bug, so `SHELL_SUM` in `sw.js` is stamped from the shell contents and the
+  gate fails on a stale stamp, a missing file, a page asset not in `SHELL`, or `CACHE` ≠ `APP_VERSION`.
+- **APK runs no service worker** — init.js unregisters any worker + cache an older build left (the files ship
+  inside the app; a cache-first worker could hold the previous shell after an APK update).
+- **Figure animator only exists while a figure is on screen** (`js/figure.js`). The old loop requested a frame
+  on every display refresh forever and read each figure's position between redraws. Now a MutationObserver
+  finds figures, an IntersectionObserver keeps the on-screen set (collapsed panels and filtered Library rows
+  cost nothing), the loop ends when the set empties and sleeps 16 ms between ticks. Rendering functions are
+  untouched: `_fig_regress.js dump` is byte-identical before/after. 16 ms was chosen by measurement — 24 and
+  32 save more but wake late under load and the figures visibly slow (17 vs 22 redraws/s at 4x).
+- **Scroll cue bobs only while shown** (`css/screens.css`): the infinite animation on the hidden cue was about
+  half of the idle cost.
+- **Images:** `logo.webp` (38 KB, same 551×596 pixels) replaces the 382 KB PNG everywhere the app shows the
+  logo; the favicon points at `icon-192.png` instead of the 351 KB `icon.png`; the two 512 px install icons
+  are no longer precached (the browser fetches them itself at install). The PNGs stay as sources.
+- **Left alone, measured fine:** screen renders (~5 ms, ~30 ms at 4x), saving (0.5 ms with two years of
+  history), code size (99 KB gzipped — no bundler).
+- **Verification:** 23 browser checks (v2.3.0 → v2.4.0 update keeps the persona and reloads once; later launches
+  hit only `sw.js`; stalled launch opens; a release landing mid-check-in does not reload until safe; first
+  install does not reload; figures move on Today/Library/detail, stop when off screen/filtered/reduced motion),
+  `_daysim` 23/23, `_daysim-fixes` 15/15, zero page errors.

@@ -24,6 +24,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      # sw.js serves the app from its cache: a shell change that did not re-stamp sw.js would never
+      # reach an installed copy. Refuse to publish that.
+      - name: Shell gate
+        run: node tools/_shellcheck.js
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact (repo root)

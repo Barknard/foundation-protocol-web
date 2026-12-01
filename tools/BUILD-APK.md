@@ -20,7 +20,7 @@ Build OUTSIDE this repo (keeps the static repo clean). Convention: `C:\Users\<yo
 BUILD="$HOME/hardpart-apk"; REPO="$HOME/the-hard-part"
 rm -rf "$BUILD" && mkdir -p "$BUILD/www" && cd "$BUILD"
 cp "$REPO"/index.html "$REPO"/manifest.json "$REPO"/sw.js "$REPO"/.nojekyll \
-   "$REPO"/logo.png "$REPO"/icon.png "$REPO"/icon-192.png "$REPO"/icon-512.png "$REPO"/icon-maskable-512.png www/
+   "$REPO"/logo.webp "$REPO"/logo.png "$REPO"/icon.png "$REPO"/icon-192.png "$REPO"/icon-512.png "$REPO"/icon-maskable-512.png www/
 cp -r "$REPO"/css "$REPO"/js "$REPO"/fonts www/
 
 # 2. Capacitor
@@ -73,7 +73,9 @@ cd "$HOME\hardpart-apk\android"
 - The APK is **debug-signed** — fine for personal sideloading; Play Protect will warn "unsafe app"
   (it just means not Google-signed). A Play release would need a real signing key.
 - `server.androidScheme` defaults to `https` (Capacitor 3+), so the WebView origin is
-  `https://localhost` → the service worker registers and `localStorage` persists in app storage.
+  `https://localhost` → `localStorage` persists in app storage. Since v2.4.0 the app does NOT run a service
+  worker inside the APK (`js/init.js` unregisters any an older build left): every file ships in the APK, and a
+  cache-first worker could keep serving the previous shell after an APK update.
 
 ## Updating the app
 Re-copy the changed web files into `www/`, `npx cap sync android`, then re-run step 5.

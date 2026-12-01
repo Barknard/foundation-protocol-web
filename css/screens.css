@@ -53,9 +53,11 @@
   background: radial-gradient(70% 64% at 50% 52%, var(--ink) 42%, rgba(26,22,20,0) 80%);
   opacity: 0; transition: opacity 220ms ease; }
 #scroll-cue.show { opacity: .92; }
-#scroll-cue .sc-chev { display: block; animation: scrollbob 1.3s ease-in-out infinite; }
+#scroll-cue .sc-chev { display: block; }
+/* Bob ONLY while the cue is shown: an infinite animation on the hidden cue kept the page restyling every frame. */
+#scroll-cue.show .sc-chev { animation: scrollbob 1.3s ease-in-out infinite; }
 @keyframes scrollbob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(4px); } }
-@media (prefers-reduced-motion: reduce) { #scroll-cue .sc-chev { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #scroll-cue.show .sc-chev { animation: none; } }
 /* "The call" result — trim the generous spacers + default <p> margins so the common calls
    (Progress / Repeat / Rest) fit one screen with no scroll; the longer Modify (with the
    "Today, easier" plan cards) keeps the scroll cue. */

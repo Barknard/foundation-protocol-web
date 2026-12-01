@@ -4,7 +4,7 @@
 // ============================================================
 function renderLoading() {
   return `<div class="screen"><div class="sp-48"></div><div class="sp-48"></div>
-    <div style="text-align:center;"><img class="brand-logo" src="logo.png" alt="The Hard Part" style="max-width:220px;"></div></div>`;
+    <div style="text-align:center;"><img class="brand-logo" src="logo.webp" alt="The Hard Part" style="max-width:220px;"></div></div>`;
 }
 
 // ---------- ONBOARDING (stepped wizard; research: docs/EVIDENCE-REVIEW.md + onboarding research) ----------
@@ -22,7 +22,7 @@ function renderOnboarding() {
   const r = Math.min(p.step, ONB_REAL);   // r is 1..3
   let body = '';
   if (r === 1) body = `
-    <div class="brand"><img class="brand-full" src="logo.png" alt="The Hard Part"></div>
+    <div class="brand"><img class="brand-full" src="logo.webp" alt="The Hard Part"></div>
     <p class="hp-quote">“It gets easier. Every day it gets a little easier. But you have to do it every day; that’s the hard part. But it does get easier.”</p>
     <div class="sp-16"></div>
     ${(() => { const others = savedPersonas(); if (!others.length) return ''; return `<div class="card" style="margin-bottom:14px;"><span class="label" style="color:var(--milestone);">Welcome back</span><div class="sp-8"></div><div class="row gap-8"><select id="onb-resume-sel" style="flex:1;min-width:0;padding:11px 12px;background:var(--surface-1);color:var(--paper);border:1px solid var(--rule);border-radius:12px;font-size:16px;">${others.map(s => `<option value="${escHtml(s)}">${escHtml(s)}</option>`).join('')}</select><button class="secondary" id="onb-resume-go" style="width:auto;flex:0 0 auto;">Continue</button></div><div class="help">Or set up a new profile below.</div></div>`; })()}
@@ -917,7 +917,7 @@ function renderCapstone() {
   const sc = state.phase?.sessionsCleared ?? 0;
   return `<div class="screen cap-screen">
     <div class="cap-confetti" aria-hidden="true"><span>•</span><span>•</span><span>•</span><span>•</span><span>•</span><span>•</span><span>•</span><span>•</span></div>
-    <div class="brand"><img class="brand-emblem" src="logo.png" alt=""></div>
+    <div class="brand"><img class="brand-emblem" src="logo.webp" alt=""></div>
     <p class="label" style="text-align:center;color:var(--milestone);">Phase 5 of 5 · The Target</p>
     <div class="sp-8"></div>
     <h1 class="display-l serif cap-title">You reached the Target phase.</h1>

@@ -210,8 +210,22 @@ function propBandFront(J) { if (!J.leftLeg || !J.rightLeg) return ''; const a = 
 
 // ============================================================
 // CONTINUOUS ANIMATOR — smoothly interpolate f1 ↔ f2 (ease-loop) and pulse the
-// intensity marker. Drives any <svg class="skfig" data-fig="<key>"> on the page.
-// One throttled rAF loop scans the DOM; off-screen figures are skipped.
+// intensity marker. Drives any <svg class="skfig" data-fig="<key>"> (and any
+// <svg class="gaitfig">) on the page, however it got there.
+//
+// THE LOOP ONLY EXISTS WHILE A FIGURE IS ON SCREEN (v2.4.0). The old loop asked for a
+// frame on every display refresh forever, so a screen with nothing moving still kept the
+// page busy (measured: 4.6% of the main thread idle, 0% with the loop stopped), and it
+// read each figure's position between redraws, forcing one layout per figure per tick.
+// Now:
+//   • a MutationObserver notices figures entering/leaving the page (no caller has to
+//     register them — render(), the editor, anything that inserts the markup just works);
+//   • an IntersectionObserver keeps the set of figures actually on screen — no layout
+//     reads in the loop, and hidden / clipped figures (a collapsed panel, a filtered
+//     Library row) cost nothing;
+//   • the loop starts when that set becomes non-empty and ENDS when it empties; between
+//     ticks it sleeps on a timer instead of spinning on every display frame.
+// Reduced motion: each figure is drawn once in its still pose and no loop runs.
 // ============================================================
 function _lerp(a, b, t) { return a + (b - a) * t; }
 function _lerpAng(a, b, t) { let d = ((b - a + 540) % 360) - 180; return a + d * t; }
@@ -230,34 +244,72 @@ function lerpPose(p1, p2, t) {
     ground: p1.ground, facing: p1.facing, wallX: p1.wallX, propsBehind: p1.propsBehind, propsFront: p1.propsFront, intensity: p1.intensity,
   };
 }
+const _figSeen = new Set();      // every figure <svg> currently in the page (watched for visibility)
+const _figVisible = new Set();   // the ones on (or within 20px of) the screen — only these are drawn
+let _figRunning = false, _figIO = null, _figMO = null, _figReduce = null;
+function _figReduced() { return !!(_figReduce && _figReduce.matches); }
+// Draw one figure at time ts (reduce = the still pose). Same maths as ever — only WHEN it runs changed.
+function _figDraw(el, ts, reduce) {
+  if (el.classList.contains('gaitfig')) {                  // procedural walk/run gait figures
+    const kind = el.dataset.gait; const carry = el.dataset.carry === '1'; const dur = GAIT_PARAMS[kind === 'run' ? 'run' : 'walk'].dur;
+    const p = reduce ? 0.12 : (ts % dur) / dur;
+    el.innerHTML = _gaitInner(_gaitPose(kind, p, carry), carry);
+    return;
+  }
+  const def = FIG_POSES[el.dataset.fig]; if (!def) return;
+  const dur = def.dur || 2400;
+  const t = reduce ? 1 : 0.5 - 0.5 * Math.cos((ts % dur) / dur * 2 * Math.PI);  // ease ping-pong
+  const feel = reduce ? 1 : 0.35 + 0.65 * (0.5 - 0.5 * Math.cos((ts % 1100) / 1100 * 2 * Math.PI));
+  el.innerHTML = figureInner(lerpPose(def.f1, def.f2, t), { feel });
+}
+// One tick: redraw every on-screen figure. Writes only — nothing here reads layout.
+function _figTick(ts) {
+  const reduce = _figReduced();
+  for (const el of _figVisible) { if (!el.isConnected) { _figVisible.delete(el); continue; } _figDraw(el, ts, reduce); }
+  if (_figMO) _figMO.takeRecords();   // our own redraws are not "a figure arrived" — don't wake the scan for them
+}
 let _figLast = 0;
 function _figFrame(ts) {
-  if (ts - _figLast >= 40) {                 // ~25fps is plenty for stick figures
-    _figLast = ts;
-    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const vh = window.innerHeight || 800;
-    const els = document.querySelectorAll('svg.skfig');
-    for (const el of els) {
-      const def = FIG_POSES[el.dataset.fig]; if (!def) continue;
-      const r = el.getBoundingClientRect();
-      if (r.bottom < -20 || r.top > vh + 20) continue;     // skip off-screen
-      const dur = def.dur || 2400;
-      const t = reduce ? 1 : 0.5 - 0.5 * Math.cos((ts % dur) / dur * 2 * Math.PI);  // ease ping-pong
-      const feel = reduce ? 1 : 0.35 + 0.65 * (0.5 - 0.5 * Math.cos((ts % 1100) / 1100 * 2 * Math.PI));
-      el.innerHTML = figureInner(lerpPose(def.f1, def.f2, t), { feel });
-    }
-    // procedural walk/run gait figures
-    for (const el of document.querySelectorAll('svg.gaitfig')) {
-      const r = el.getBoundingClientRect();
-      if (r.bottom < -20 || r.top > vh + 20) continue;
-      const kind = el.dataset.gait; const carry = el.dataset.carry === '1'; const dur = GAIT_PARAMS[kind === 'run' ? 'run' : 'walk'].dur;
-      const p = reduce ? 0.12 : (ts % dur) / dur;
-      el.innerHTML = _gaitInner(_gaitPose(kind, p, carry), carry);
-    }
-  }
-  requestAnimationFrame(_figFrame);
+  if (!_figVisible.size || _figReduced()) { _figRunning = false; return; }   // nothing to move → the loop ends here
+  if (ts - _figLast < 40) { requestAnimationFrame(_figFrame); return; }      // woke a frame early — take the next one
+  _figLast = ts;                             // ~25fps is plenty for stick figures: the first frame ≥40ms after the last
+  _figTick(ts);                              // tick — exactly the old cadence — then sleep part of the gap instead of
+  // spinning on every frame. 16ms, not more: measured 2026-11-30 against the old loop at 1x/4x/6x CPU slowdown,
+  // 16 holds the old redraw rate at every load; 24 and 32 wake late on a slow device and the figures visibly slow.
+  setTimeout(_figNext, 16);
 }
-if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(_figFrame);
+function _figNext() { requestAnimationFrame(_figFrame); }   // rAF: aligned to a frame, and paused while the app is hidden
+function _figWake() { if (_figRunning || !_figVisible.size || _figReduced()) return; _figRunning = true; requestAnimationFrame(_figFrame); }
+// Reconcile the watched set with the page: forget figures that left, start watching ones that arrived.
+function _figScan() {
+  for (const el of _figSeen) { if (!el.isConnected) { _figSeen.delete(el); _figVisible.delete(el); if (_figIO) _figIO.unobserve(el); } }
+  for (const el of document.querySelectorAll('svg.skfig, svg.gaitfig')) {
+    if (_figSeen.has(el)) continue;
+    _figSeen.add(el);
+    if (_figIO) _figIO.observe(el); else _figVisible.add(el);   // no IntersectionObserver → treat every figure as on screen
+  }
+  _figWake();
+}
+function _figOnVisibility(entries) {
+  const reduce = _figReduced();
+  for (const e of entries) {
+    if (!e.isIntersecting) { _figVisible.delete(e.target); continue; }
+    _figVisible.add(e.target);
+    if (reduce) _figDraw(e.target, 0, true);   // reduced motion: one still pose, no loop
+  }
+  if (reduce && _figMO) _figMO.takeRecords();
+  _figWake();
+}
+if (typeof document !== 'undefined' && document.documentElement && typeof MutationObserver !== 'undefined' && typeof requestAnimationFrame !== 'undefined') {
+  _figReduce = (typeof window !== 'undefined' && window.matchMedia) ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  if (_figReduce && _figReduce.addEventListener) _figReduce.addEventListener('change', () => {
+    if (_figReduced()) { for (const el of _figVisible) _figDraw(el, 0, true); if (_figMO) _figMO.takeRecords(); } else _figWake();
+  });
+  if (typeof IntersectionObserver !== 'undefined') _figIO = new IntersectionObserver(_figOnVisibility, { rootMargin: '20px 0px' });
+  _figMO = new MutationObserver(_figScan);
+  _figMO.observe(document.documentElement, { childList: true, subtree: true });
+  _figScan();
+}
 
 // Public: an animated skeleton figure for an exercise key (used by animatedFigure).
 function skeletonFigure(key, size) {

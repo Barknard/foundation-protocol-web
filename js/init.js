@@ -16,10 +16,40 @@ async function init() {
   }
   navigate(state.profile ? 'today' : 'onboarding');
 }
-// Offline support: cache the app shell so it opens without a network connection.
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
-}
+// Offline shell + updates. sw.js serves the whole app from its cache (no network on the launch path);
+// a new version downloads in the background and this page reloads itself ONCE when it is ready.
+(() => {
+  const sw = (typeof navigator !== 'undefined') ? navigator.serviceWorker : null;
+  if (!sw || !sw.addEventListener) return;
+  const Cap = window.Capacitor;
+  if (Cap && Cap.isNativePlatform && Cap.isNativePlatform()) {
+    // APK: every file ships inside the app, so a service worker adds nothing — and a cache-first one could
+    // keep serving the previous shell after an APK update. Remove any worker + cache an older build left.
+    try { sw.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {}); } catch (_) {}
+    try { if (window.caches) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {}); } catch (_) {}
+    return;
+  }
+  let firstInstall = !sw.controller;   // the very first worker claiming this page is not an update
+  let updateReady = false, reloading = false, reg = null, lastCheck = Date.now();
+  // Reload onto the new shell — but never out from under an unsubmitted answer or the call just made.
+  // If it is not safe now it happens when the app is next put in the background, or simply at next launch.
+  const applyUpdate = () => {
+    if (!updateReady || reloading) return;
+    if (['check', 'result', 'onboarding', 'capstone'].includes(state.ui.screen)) return;
+    reloading = true; location.reload();
+  };
+  sw.addEventListener('controllerchange', () => {
+    if (firstInstall) { firstInstall = false; return; }
+    updateReady = true; applyUpdate();
+  });
+  // An installed PWA can stay alive for days without a navigation, so ask for a newer sw.js on resume
+  // (at most hourly: one tiny request, and it fails harmlessly offline).
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { applyUpdate(); return; }
+    if (reg && Date.now() - lastCheck > 3600000) { lastCheck = Date.now(); try { reg.update().catch(() => {}); } catch (_) {} }
+  });
+  window.addEventListener('load', () => { sw.register('./sw.js').then((r) => { reg = r; }).catch(() => {}); });
+})();
 // ANDROID BACK (APK): without this listener Capacitor's default finishes the Activity — the standard
 // back-swipe closed the whole app from every screen. Mirror the in-app back arrow instead: sub-screens
 // go back, non-Today tabs go to Today, and only the roots (Today / welcome / loading) exit the app.

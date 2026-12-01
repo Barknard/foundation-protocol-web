@@ -90,7 +90,7 @@ It opens like a native app.
 
 ## Updating the app
 
-Edit the `css/`/`js/` files (or the `index.html` spine), bump the `CACHE` constant in `sw.js` so clients pick up the new shell, and push to `main`. GitHub Pages redeploys within a minute or so. No build step. User data is untouched, because it lives locally in each browser, not in the deploy.
+Edit the `css/`/`js/` files (or the `index.html` spine), bump `APP_VERSION` (`js/config.js`) and the `CACHE` constant in `sw.js`, run `node tools/_shellcheck.js --stamp`, and push to `main`. The app is served from its offline cache, so installed copies only update when `sw.js` changes — the stamp guarantees that, and the deploy refuses a stale one. GitHub Pages redeploys within a minute or so. No build step. User data is untouched, because it lives locally in each browser, not in the deploy.
 
 ## Android
 
