@@ -40,7 +40,14 @@ hosted on **GitHub Pages**. It runs the whole program as a **daily two-tap decis
   list; the Pages deploy runs it and refuses to publish. A new file the page loads must be added to `SHELL`.
   How an update lands: the browser re-fetches `sw.js` on launch → the new worker downloads the whole shell
   (`cache:'no-store'`, all or nothing) → the open page reloads itself once (`js/init.js`), never during a
-  check-in. In the APK there is NO service worker (init.js removes it — the files ship inside the app).
+  check-in.
+- **THE APK UPDATES ITSELF FROM THE PUBLISHED SITE (v2.4.1).** Inside the APK `sw.js` is baked in, so the
+  browser can never see a newer one; instead the worker (registered as `sw.js?native=1`) reads
+  `shell.json` from the Pages site at launch, downloads a newer shell, verifies it against the manifest's
+  checksum, flips one pointer (cache `thp-meta`) and the page reloads once when safe. So **a push to `main`
+  reaches installed APKs with no reinstall**. The updater lives in `sw.js`, which is not part of the shell —
+  a broken release cannot break it. A new APK is only needed when `sw.js` or the Android wrapper changes.
+  `--stamp` writes `shell.json` too; the gate checks it. Rules are in the `sw.js` header.
 - **Two browsers used in testing:** Playwright MCP = **Eddie's real viewing window**
   (HARD RULE: never `browser_resize` it; it's his screen). Chrome DevTools MCP = the
   **mobile emulator** (390×844) — resize that one for phone checks.
@@ -82,7 +89,8 @@ js/
   ui.js           router: navigate(), render(), appHeader/appFooter (app shell), bindEvents()
   screens.js      every screen's render* + bind* (today/check/library/progress/phase/settings/log/result/onboarding)
   init.js         boot + service-worker registration
-sw.js             offline app shell; CACHE-FIRST (no network on launch); cache key thp-shell-vX.Y.Z + SHELL_SUM stamp
+sw.js             offline app shell; CACHE-FIRST (no network on launch); cache key thp-shell-vX.Y.Z + SHELL_SUM stamp; APK live updater
+shell.json        the published manifest { version, sum, files } the APK updates from (written by _shellcheck.js --stamp)
 manifest.json     PWA manifest (name "The Hard Part")
 docs/             deeper docs (see §12)
 ```

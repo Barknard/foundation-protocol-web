@@ -271,3 +271,22 @@ real device).
   hit only `sw.js`; stalled launch opens; a release landing mid-check-in does not reload until safe; first
   install does not reload; figures move on Today/Library/detail, stop when off screen/filtered/reduced motion),
   `_daysim` 23/23, `_daysim-fixes` 15/15, zero page errors.
+
+## 2026-11-30 (cont.) — The APK updates itself (v2.4.1)
+The web version already updated itself (v2.4.0). The APK did not: its files, including `sw.js`, are baked into
+the app, so nothing ever told it a newer version existed. Android does not let a sideloaded app replace itself
+silently, so what updates is the web layer, which is the whole app apart from the thin Android wrapper.
+
+- **How:** the APK's worker (registered as `sw.js?native=1`) reads `shell.json` from the Pages site at launch
+  and when the app is resumed. If the published shell is newer it downloads all 25 files, recomputes the
+  checksum, and only if it matches the manifest writes them to their own cache and flips one pointer. The page
+  reloads once, with the same never-during-a-check-in rule as the web. The bundled files stay as the fallback.
+- **Why in the worker:** `sw.js` is not part of the shell, so a release that breaks the page cannot break the
+  updater. Tested: publish a release whose `init.js` throws, then publish the fix — the next launch is healthy.
+- **Rules:** never downgrade; a damaged or half-propagated deploy is refused (Pages caches files for 10 minutes,
+  so a mix of two deploys is a real case); a newer APK replaces a downloaded shell; an older APK does not roll
+  a self-updated copy back; the site not answering never delays launch.
+- **Tooling:** `tools/_shellcheck.js --stamp` now also writes `shell.json`; the gate fails if it is stale.
+- **Verification:** 17 checks in a simulated APK (browser with a separate "device" origin and "site" origin),
+  the 23 web checks, both sims, figures byte-identical, and a run on the Android emulator (see the commit message).
+- **Still needs a new APK:** a change to `sw.js` itself, a Capacitor plugin, or the Android wrapper.

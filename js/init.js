@@ -18,17 +18,14 @@ async function init() {
 }
 // Offline shell + updates. sw.js serves the whole app from its cache (no network on the launch path);
 // a new version downloads in the background and this page reloads itself ONCE when it is ready.
+// The update itself is driven by sw.js on BOTH platforms (see its header): on the web the browser
+// installs a newer sw.js; inside the APK the worker downloads a newer shell from the published site.
+// This page only (1) registers the worker, (2) nudges it to look again on resume, (3) reloads when safe.
 (() => {
   const sw = (typeof navigator !== 'undefined') ? navigator.serviceWorker : null;
   if (!sw || !sw.addEventListener) return;
   const Cap = window.Capacitor;
-  if (Cap && Cap.isNativePlatform && Cap.isNativePlatform()) {
-    // APK: every file ships inside the app, so a service worker adds nothing — and a cache-first one could
-    // keep serving the previous shell after an APK update. Remove any worker + cache an older build left.
-    try { sw.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {}); } catch (_) {}
-    try { if (window.caches) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {}); } catch (_) {}
-    return;
-  }
+  const native = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());   // the APK: its worker is registered as sw.js?native=1
   let firstInstall = !sw.controller;   // the very first worker claiming this page is not an update
   let updateReady = false, reloading = false, reg = null, lastCheck = Date.now();
   // Reload onto the new shell — but never out from under an unsubmitted answer or the call just made.
@@ -42,13 +39,21 @@ async function init() {
     if (firstInstall) { firstInstall = false; return; }
     updateReady = true; applyUpdate();
   });
-  // An installed PWA can stay alive for days without a navigation, so ask for a newer sw.js on resume
-  // (at most hourly: one tiny request, and it fails harmlessly offline).
+  // APK live update: the worker has a newer shell downloaded, verified and switched in — reload onto it.
+  sw.addEventListener('message', (e) => { if (e.data && e.data.type === 'thp-live-ready') { updateReady = true; applyUpdate(); } });
+  // An installed app can stay alive for days without a navigation, so look for a newer version on resume
+  // (at most hourly: one tiny request, and it fails harmlessly offline). Web: ask the browser for a newer
+  // sw.js. APK: ask the worker to check the published site.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { applyUpdate(); return; }
-    if (reg && Date.now() - lastCheck > 3600000) { lastCheck = Date.now(); try { reg.update().catch(() => {}); } catch (_) {} }
+    if (Date.now() - lastCheck <= 3600000) return;
+    lastCheck = Date.now();
+    try {
+      if (native) { if (sw.controller) sw.controller.postMessage({ type: 'thp-check' }); }
+      else if (reg) reg.update().catch(() => {});
+    } catch (_) {}
   });
-  window.addEventListener('load', () => { sw.register('./sw.js').then((r) => { reg = r; }).catch(() => {}); });
+  window.addEventListener('load', () => { sw.register(native ? './sw.js?native=1' : './sw.js').then((r) => { reg = r; }).catch(() => {}); });
 })();
 // ANDROID BACK (APK): without this listener Capacitor's default finishes the Activity — the standard
 // back-swipe closed the whole app from every screen. Mirror the in-app back arrow instead: sub-screens

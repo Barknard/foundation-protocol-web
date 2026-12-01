@@ -1,0 +1,31 @@
+{
+ "version": "2.4.1",
+ "sum": "f437acb04929a1c4",
+ "files": [
+  "css/base.css",
+  "css/components.css",
+  "css/figures.css",
+  "css/screens.css",
+  "fonts/fraunces-latin-var.woff2",
+  "fonts/ibm-plex-mono-latin-400.woff2",
+  "fonts/ibm-plex-mono-latin-500.woff2",
+  "fonts/ibm-plex-sans-latin-var.woff2",
+  "icon-192.png",
+  "index.html",
+  "js/config.js",
+  "js/engine.js",
+  "js/figure-poses.js",
+  "js/figure.js",
+  "js/foot.js",
+  "js/init.js",
+  "js/program.js",
+  "js/screens.js",
+  "js/sprite.js",
+  "js/state.js",
+  "js/storage.js",
+  "js/ui.js",
+  "js/util.js",
+  "logo.webp",
+  "manifest.json"
+ ]
+}

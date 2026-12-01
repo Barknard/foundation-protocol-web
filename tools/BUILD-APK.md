@@ -20,7 +20,7 @@ Build OUTSIDE this repo (keeps the static repo clean). Convention: `C:\Users\<yo
 BUILD="$HOME/hardpart-apk"; REPO="$HOME/the-hard-part"
 rm -rf "$BUILD" && mkdir -p "$BUILD/www" && cd "$BUILD"
 cp "$REPO"/index.html "$REPO"/manifest.json "$REPO"/sw.js "$REPO"/.nojekyll \
-   "$REPO"/logo.webp "$REPO"/logo.png "$REPO"/icon.png "$REPO"/icon-192.png "$REPO"/icon-512.png "$REPO"/icon-maskable-512.png www/
+   "$REPO"/shell.json "$REPO"/logo.webp "$REPO"/logo.png "$REPO"/icon.png "$REPO"/icon-192.png "$REPO"/icon-512.png "$REPO"/icon-maskable-512.png www/
 cp -r "$REPO"/css "$REPO"/js "$REPO"/fonts www/
 
 # 2. Capacitor
@@ -73,9 +73,14 @@ cd "$HOME\hardpart-apk\android"
 - The APK is **debug-signed** — fine for personal sideloading; Play Protect will warn "unsafe app"
   (it just means not Google-signed). A Play release would need a real signing key.
 - `server.androidScheme` defaults to `https` (Capacitor 3+), so the WebView origin is
-  `https://localhost` → `localStorage` persists in app storage. Since v2.4.0 the app does NOT run a service
-  worker inside the APK (`js/init.js` unregisters any an older build left): every file ships in the APK, and a
-  cache-first worker could keep serving the previous shell after an APK update.
+  `https://localhost` → `localStorage` persists in app storage, and the service worker registers there
+  (Capacitor routes the worker's own requests to the bundled files: `resolveServiceWorkerRequests`, default on).
+- **Since v2.4.1 the APK updates its web files by itself** from the published Pages site (see the `sw.js`
+  header). A rebuild + reinstall is only needed when `sw.js`, a Capacitor plugin or the Android wrapper
+  changes. A newer APK always replaces an older or equal downloaded shell; an older APK never rolls a
+  self-updated copy back.
+- **Check the signing key before publishing:** `apksigner verify --print-certs` on the new APK and on the
+  published one must show the same certificate, or the phone demands an uninstall and the history is lost.
 
 ## Updating the app
 Re-copy the changed web files into `www/`, `npx cap sync android`, then re-run step 5.
